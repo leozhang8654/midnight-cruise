@@ -5,14 +5,14 @@
 | | |
 |---|---|
 | Title | MIDNIGHT CRUISE — 1986 |
-| Developer | leo8654 / leo-zhang-source |
+| Developer | leo8654 / leozhang8654 |
 | Genre | Single-player arcade driving / police chase |
 | Platform | Web browser with WebGL 2; keyboard, mouse and touch |
 | Price | Free |
 | Game interface | English |
 | Store | [itch.io](https://leo8654.itch.io/midnight-cruise) |
-| Direct play | [GitHub Pages](https://leo-zhang-source.github.io/midnight-cruise/) |
-| Source | [GitHub](https://github.com/leo-zhang-source/midnight-cruise) |
+| Direct play | [GitHub Pages](https://leozhang8654.github.io/midnight-cruise/) |
+| Source | [GitHub](https://github.com/leozhang8654/midnight-cruise) |
 
 ## One line
 

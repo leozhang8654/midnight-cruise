@@ -4,7 +4,7 @@
 
 **A midnight police chase through Neon City, set to an original synthwave soundtrack.**
 
-**[Play free on itch.io](https://leo8654.itch.io/midnight-cruise)** · [Play on GitHub Pages](https://leo-zhang-source.github.io/midnight-cruise/) · [简体中文](README.zh-CN.md)
+**[Play free on itch.io](https://leo8654.itch.io/midnight-cruise)** · [Play on GitHub Pages](https://leozhang8654.github.io/midnight-cruise/) · [简体中文](README.zh-CN.md)
 
 Single player · Plays in your browser · Keyboard, mouse or touch
 
@@ -63,7 +63,7 @@ Click **Run game** on itch.io, then **START DRIVE**. The car handles acceleratio
 - Your best score is saved in the current browser when local storage is available. Scores do not sync between devices or between itch.io and GitHub Pages.
 - Use a current browser with **WebGL 2** enabled. On a phone, landscape gives you more room to read the road. The game interface is in English; both English and Chinese introductions are available.
 
-If the game is silent, click or tap inside it and check **Settings → volume**, the mute control and your browser tab's sound setting. For a direct browser window, use the [GitHub Pages version](https://leo-zhang-source.github.io/midnight-cruise/).
+If the game is silent, click or tap inside it and check **Settings → volume**, the mute control and your browser tab's sound setting. For a direct browser window, use the [GitHub Pages version](https://leozhang8654.github.io/midnight-cruise/).
 
 ## Behind the chase
 
@@ -74,4 +74,4 @@ The world is rendered in real time with three.js and WebGL 2. The score, engines
 - [Creative treatment & audio measurements](REPORT.md).
 - [Credits & third-party licences](CREDITS.md).
 
-Found an issue? [Report it on GitHub](https://github.com/leo-zhang-source/midnight-cruise/issues), including your browser, device and what happened.
+Found an issue? [Report it on GitHub](https://github.com/leozhang8654/midnight-cruise/issues), including your browser, device and what happened.

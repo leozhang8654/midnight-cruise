@@ -47,7 +47,7 @@ Single player · Keyboard, mouse or touch · Game interface in English
 - **跳过开场 / 静音：**S / M。
 - **结束后倒带：**R 或 REWIND 3 S，需要备用磁带。
 
-每局有两条生命，氮气可恢复失去的生命。支持键盘、鼠标与触屏；手机建议横屏。需要支持 WebGL 2 的现代浏览器。**游戏界面为英文**，最高分保存在当前浏览器，不跨设备同步。[阅读完整中文介绍与操作说明](https://github.com/leo-zhang-source/midnight-cruise/blob/main/README.zh-CN.md)。
+每局有两条生命，氮气可恢复失去的生命。支持键盘、鼠标与触屏；手机建议横屏。需要支持 WebGL 2 的现代浏览器。**游戏界面为英文**，最高分保存在当前浏览器，不跨设备同步。[阅读完整中文介绍与操作说明](https://github.com/leozhang8654/midnight-cruise/blob/main/README.zh-CN.md)。
 
 </details>
 ### Through the traffic
@@ -97,7 +97,7 @@ You start with **two lives**. A hit costs one; another hit before you recover en
 
 Use a current browser with **WebGL 2** enabled. On a phone, landscape gives you more room to read the road. No sound? Click inside the game, then check its volume and mute controls and your browser tab's sound setting.
 
-[Open the direct browser version](https://leo-zhang-source.github.io/midnight-cruise/) · [Source, credits & player guide](https://github.com/leo-zhang-source/midnight-cruise)
+[Open the direct browser version](https://leozhang8654.github.io/midnight-cruise/) · [Source, credits & player guide](https://github.com/leozhang8654/midnight-cruise)
 
 
 ## Publication details

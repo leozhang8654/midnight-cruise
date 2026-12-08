@@ -4,7 +4,7 @@
 
 **1986 年的霓虹城，一场伴着合成器配乐的午夜公路追逐。**
 
-**[在 itch.io 免费游玩](https://leo8654.itch.io/midnight-cruise)** · [GitHub Pages 直达](https://leo-zhang-source.github.io/midnight-cruise/) · [English](README.md)
+**[在 itch.io 免费游玩](https://leo8654.itch.io/midnight-cruise)** · [GitHub Pages 直达](https://leozhang8654.github.io/midnight-cruise/) · [English](README.md)
 
 单人游戏 · 浏览器即开即玩 · 支持键盘、鼠标和触屏
 
@@ -62,7 +62,7 @@ Sunset、Blue Hour、Afterglow、Lagoon 四种色调可手动切换，也可以�
 
 使用支持 **WebGL 2** 的现代浏览器。手机横屏更方便观察道路。**游戏界面为英文**；本页提供中文介绍与操作说明。最高分在浏览器允许本地存储时保存，不跨设备同步，itch.io 与 GitHub Pages 的记录也各自独立。
 
-没有声音时，先点击游戏画面，再检查设置中的音量、静音按钮与浏览器标签页声音。也可通过 [GitHub Pages](https://leo-zhang-source.github.io/midnight-cruise/) 在独立浏览器页面打开。
+没有声音时，先点击游戏画面，再检查设置中的音量、静音按钮与浏览器标签页声音。也可通过 [GitHub Pages](https://leozhang8654.github.io/midnight-cruise/) 在独立浏览器页面打开。
 
 ## 进一步了解
 
@@ -71,4 +71,4 @@ Sunset、Blue Hour、Afterglow、Lagoon 四种色调可手动切换，也可以�
 - [创作说明与音频测量](REPORT.md)。
 - [素材署名与第三方许可](CREDITS.md)。
 
-遇到问题，可在 [GitHub Issues](https://github.com/leo-zhang-source/midnight-cruise/issues) 留下浏览器、设备和复现步骤。
+遇到问题，可在 [GitHub Issues](https://github.com/leozhang8654/midnight-cruise/issues) 留下浏览器、设备和复现步骤。

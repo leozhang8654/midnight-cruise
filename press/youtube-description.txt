@@ -10,10 +10,10 @@ Nitro becomes harder to charge as the threat level rises. Every run gives you ju
 https://leo8654.itch.io/midnight-cruise
 
 ▶ PLAY DIRECTLY IN YOUR BROWSER
-https://leo-zhang-source.github.io/midnight-cruise/
+https://leozhang8654.github.io/midnight-cruise/
 
 ▶ SOURCE CODE ON GITHUB
-https://github.com/leo-zhang-source/midnight-cruise
+https://github.com/leozhang8654/midnight-cruise
 
 • Escalating police pursuit, roadblocks and aerial threats
 • Energy-charged nitro: smash chains, an escape route and a lost life restored

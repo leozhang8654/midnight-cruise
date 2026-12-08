@@ -6,7 +6,7 @@ Detailed controls, chase mechanics, audiovisual design and development tools. Fo
 
 ## Play online
 
-### ▶ https://leo-zhang-source.github.io/midnight-cruise/
+### ▶ https://leozhang8654.github.io/midnight-cruise/
 
 It opens in a current Chrome, Edge, Safari or Firefox, on desktop or phone, and nothing needs installing.
 
@@ -272,7 +272,7 @@ node tools/frame-hash.mjs > a.txt   # hashes of 13 canonical frames: run on two 
 ```
 
 ```bash
-node tools/audio-smoke.mjs webkit https://leo-zhang-source.github.io/midnight-cruise/   # audio start-up check in chromium | webkit | firefox
+node tools/audio-smoke.mjs webkit https://leozhang8654.github.io/midnight-cruise/   # audio start-up check in chromium | webkit | firefox
 ```
 
 ```bash
