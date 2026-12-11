@@ -49,7 +49,7 @@ Click **Run game** on itch.io, then **START DRIVE**. The car handles acceleratio
 | Action | Keyboard | Mouse / touch |
 |---|---|---|
 | Change lane | `←` / `→` or `A` / `D` | Click or tap the left / right half of the road |
-| Fire nitro | `↑` (`W` or `T` also work) | **NITRO**, once the energy has charged it |
+| Fire nitro | `Shift` | **NITRO**, once the energy has charged it |
 | Pause / resume | `P` | Pause / **RESUME** |
 | Settings | `O` | Gear icon |
 | Skip the opening | `S` | **SKIP INTRO** |

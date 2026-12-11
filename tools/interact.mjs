@@ -60,11 +60,13 @@ ok('click on the left half of the scene → left lane', (await lane()) === -1);
 await p.mouse.click(W * 0.8, H * 0.45); await p.waitForTimeout(450);
 s = await st(); ok('click on the right half → back to the centre lane', (await lane()) === 0 && Math.abs(s.steer) < 0.05, `x=${s.steer.toFixed(2)} lanes`);
 // turbo
-await p.click('#turbo');
+for (const key of ['ArrowUp', 'KeyW', 'KeyT']) await p.keyboard.press(key);
+ok('former nitro keys leave the charge in stock', await p.evaluate(() => MC.tl.nitros(MC.state().T).length === 0));
+await p.keyboard.press('ShiftLeft');
 await p.waitForTimeout(100);
 let tb = await p.evaluate(() => { const T = MC.state().T; const t = MC.tl.turboAt(T); return t && { antic: t.antic, onGrid: (() => { const k = (t.I - MC.tl.phaseAt(T).seg.C) / 0.25; return Math.abs(k - Math.round(k)) < 1e-6; })() }; });
-ok('NITRO fires, impact quantised to the half-beat', tb && tb.onGrid && tb.antic >= 0.2 - 1e-9 && tb.antic <= 0.45 + 1e-9, JSON.stringify(tb));
-await p.click('#turbo', { force: true }); await p.keyboard.press('KeyT'); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(50);
+ok('Left Shift fires nitro, impact quantised to the half-beat', tb && tb.onGrid && tb.antic >= 0.2 - 1e-9 && tb.antic <= 0.45 + 1e-9, JSON.stringify(tb));
+await p.click('#turbo', { force: true }); await p.keyboard.press('ShiftRight'); await p.waitForTimeout(50);
 const nT = await p.evaluate(() => MC.tl.nitros(MC.state().T).length);
 ok('no overlapping nitro', nT === 1, `bursts=${nT}`);
 const rdy = await p.evaluate(() => document.getElementById('turbo').dataset.ready);

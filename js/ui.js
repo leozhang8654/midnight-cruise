@@ -107,7 +107,7 @@ export class UI {
       const ph = this.phase();
       if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); this.lane(-1); }
       else if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); this.lane(1); }
-      else if (k === 't' || k === 'T' || k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); this.turbo(); }
+      else if (k === 'Shift' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.turbo(); }
       else if (k === 'o' || k === 'O') this.settings(E.deck.hidden);
       else if (k === 'Escape' && !E.deck.hidden) this.settings(false);
       else if (k === 'p' || k === 'P') { if (!E.deck.hidden) this.settings(false); else this.pause(!this.isPaused()); }
@@ -321,7 +321,7 @@ export class UI {
     const boosting = active && Gq && Gq.on && this.app.tl.turboAt(T) ? 1 : 0;
     const chg = active && Gq && Gq.on ? (Gq.free ? Math.min(1, stock) : Gq.charge ?? 0) : 0, pct = Math.min(99, Math.floor(chg * 100));
     set('trb', stock + '|' + chg.toFixed(3), () => { E.turboRing.style.strokeDashoffset = CIRC * (1 - Math.min(1, chg)); E.turbo.dataset.n = stock; });
-    set('trbR', `${ready}|${boosting}|${stock}|${active}|${stock ? '' : pct}`, () => { E.turbo.dataset.ready = String(ready); E.turbo.setAttribute('aria-disabled', ready ? 'false' : 'true'); E.turboState.textContent = boosting ? 'BOOST' : ready ? 'READY · ↑' : stock ? 'WAIT' : active ? (Gq && Gq.on && !Gq.free ? pct + '%' : 'CHARGING') : 'STANDBY'; });
+    set('trbR', `${ready}|${boosting}|${stock}|${active}|${stock ? '' : pct}`, () => { E.turbo.dataset.ready = String(ready); E.turbo.setAttribute('aria-disabled', ready ? 'false' : 'true'); E.turboState.textContent = boosting ? 'BOOST' : ready ? 'READY · SHIFT' : stock ? 'WAIT' : active ? (Gq && Gq.on && !Gq.free ? pct + '%' : 'CHARGING') : 'STANDBY'; });
     set('trbF', this.fireT !== undefined && T - this.fireT < 0.18 ? 'true' : 'false', (v) => { E.turbo.dataset.fire = v; });
     // speedometer (MPH from the simulated road speed) and the control hints
     const mph = Math.round(Math.abs(s.road.vel) * GAME.mph);

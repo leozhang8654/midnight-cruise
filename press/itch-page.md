@@ -42,7 +42,7 @@ Single player · Keyboard, mouse or touch · Game interface in English
 
 
 - **换道：**← / → 或 A / D；触屏点击道路左半边或右半边。
-- **氮气：**↑ 或 NITRO 按钮，需要先用拾取的能量充满。
+- **氮气：**Shift 或 NITRO 按钮，需要先用拾取的能量充满。
 - **暂停 / 设置：**P / O，或点击暂停 / 齿轮图标。
 - **跳过开场 / 静音：**S / M。
 - **结束后倒带：**R 或 REWIND 3 S，需要备用磁带。
@@ -86,7 +86,7 @@ Click **Run game** above, then **START DRIVE**. The car handles acceleration; th
 
 
 - **Change lane:** ← / → or A / D · click or tap the left / right half of the road.
-- **Nitro:** ↑ · NITRO button, once the energy has charged it.
+- **Nitro:** Shift · NITRO button, once the energy has charged it.
 - **Pause / resume:** P · pause button / RESUME.
 - **Settings:** O · gear icon. Adjust music, colours and starting difficulty.
 - **Skip the opening:** S · SKIP INTRO.

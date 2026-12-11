@@ -34,7 +34,7 @@ The car drives flat out by itself and has no brake. You steer and fire nitro.
 | Start (also enables audio) | **START DRIVE** | `Enter` / `Space` |
 | Skip the intro (it opens every start) | **SKIP INTRO** (top right) | `Esc` / `S` |
 | Change lane (three lanes) | tap or click the left / right half of the scene | `←` `→` or `A` `D`, one lane per press |
-| Nitro, once the energy has charged it | **NITRO** (its ring fills as it charges; its pips are the charges in stock) | `↑` (forward); `W` and `T` also work |
+| Nitro, once the energy has charged it | **NITRO** (its ring fills as it charges; its pips are the charges in stock) | `Shift` |
 | Pause | the pause key (top right) | `P` or `Esc` |
 | In the pause menu | **RESUME** · **RESTART** · **HOME** | `P` / `Enter` · `R` · `H` |
 | After a crash | **REWIND 3 S** (needs a spare tape) · **HOME** | `R` · `H` |
