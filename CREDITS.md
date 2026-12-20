@@ -53,4 +53,4 @@ Everything below was made for this piece and none of it is traced or copied. The
 
 ## Promotional artwork
 
-The storefront cover (`press/cover-*.png`) and page banner (`press/banner-960.png`) are AI-generated promotional illustrations made with OpenAI image generation, based on the game's visual design. They are not gameplay screenshots or in-game assets. The `press/screenshot-*.jpg` images are actual game captures with the HUD retained. See [artwork provenance](press/ARTWORK.md).
+The cover (`press/cover-1920x1080.jpg`) and link-preview banner (`press/banner-960.png`) are AI-generated promotional illustrations made with OpenAI image generation, based on the game's visual design. They are not gameplay screenshots or in-game assets. The `press/screenshot-*.jpg` images are actual game captures with the HUD retained.

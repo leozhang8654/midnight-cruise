@@ -67,8 +67,6 @@ Sunset、Blue Hour、Afterglow、Lagoon 四种色调可手动切换，也可以�
 ## 进一步了解
 
 - [玩法与技术参考（英文）](REFERENCE.md)：完整规则、追捕机制、开发和构建说明。
-- [宣传素材包](press/README.md)：正式文案、封面与实机截图。
-- [创作说明与音频测量](REPORT.md)。
 - [素材署名与第三方许可](CREDITS.md)。
 
 遇到问题，可在 [GitHub Issues](https://github.com/leozhang8654/midnight-cruise/issues) 留下浏览器、设备和复现步骤。

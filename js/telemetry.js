@@ -13,7 +13,7 @@ import { GAME } from './cue.js';
 
 export const ENDPOINT = '';
 export const SCHEMA = 1;
-export const GAME_REV = 50;        // REPORT.md revision the build belongs to (bump with each gameplay revision)
+export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
 export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); stage four sets its own version here
 
 const MAX_QUEUE = 20, MAX_BYTES = 8000;

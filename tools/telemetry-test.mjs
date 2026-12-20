@@ -57,6 +57,7 @@ ok('the run summary was sent when the run ended', !!r, `${got.runs.length} sent`
 if (r) {
   ok('summary fields', r.schema_ver === 1 && r.tester === 1 && r.run_index === 1 && r.start_lv === 0 && r.end_cause !== 'quit' && r.duration_s > 0 && r.score >= 0 && r.dda_ver === 0 && r.site === 'other' && r.device === 'desktop', JSON.stringify({ ...r, stats: undefined, metrics: !!r.metrics, timeline: !!r.timeline }));
   ok('the answers travel with the run', s.gt < 10 || (r.survey_shown === 1 && r.difficulty === 3 && r.next_pref === 'harder'), `${r.difficulty} ${r.next_pref}`);
+  ok('the skill observer\'s summary of the same run rides along', !!r.metrics && Array.isArray(r.timeline) && Math.abs(r.metrics.secs - r.duration_s) < 2, JSON.stringify(r.metrics).slice(0, 160));
   ok('frame rate recorded', r.fps_avg > 0 && r.fps_p5 > 0, `${r.fps_avg} / ${r.fps_p5}`);
   ok('nothing outside the game: no clock time, no user agent, no screen size', !('t' in r) && !JSON.stringify(r).includes(navigator.userAgent ?? 'Mozilla') && !('screen' in r));
   ok('size under 8 KB', JSON.stringify(r).length < 8000, JSON.stringify(r).length + ' B');
