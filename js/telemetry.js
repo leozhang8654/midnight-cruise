@@ -1,0 +1,255 @@
+// Run statistics for tuning the difficulty (DDA roadmap, stage five). One summary per run, sent to the collector in server/.
+// Shared by default; the player can switch it off in the settings (DATA), which also forgets this browser's id, and can ask for
+// everything sent from this browser to be deleted. Nothing here touches the game: it only reads the timeline.
+//
+// What a run summary holds: counts and a few rates (see record()). No raw input, no clock time, no device fingerprint:
+// the collector stamps the day itself, and keeps no IP address.
+//
+//   ENDPOINT    the collector's address. Empty = off: no request, no id, nothing stored, nothing on screen.
+//   ?tester=1   marks this browser as a tester's (Leo's own runs): every run asks the difficulty question, and the data is
+//               tagged so it is looked at apart from the public's. ?tester=0 clears it.
+//   ?collect=   a local collector for testing (localhost / 127.0.0.1 only).
+import { GAME } from './cue.js';
+
+export const ENDPOINT = '';
+export const SCHEMA = 1;
+export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
+export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); stage four sets its own version here
+
+const MAX_QUEUE = 20, MAX_BYTES = 8000;
+const ASK_EVERY = 5, ASK_PER_DAY = 2, ASK_MIN_S = 10;
+const K = { pid: 'mc86.pid', pkey: 'mc86.pkey', share: 'mc86.share', noticed: 'mc86.noticed', tester: 'mc86.tester', runs: 'mc86.runs', queue: 'mc86.queue', ask: 'mc86.ask' };
+const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } };
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15); return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
+const r1 = (x) => Math.round(x * 10) / 10;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };   // (local, never sent: only for "twice a day")
+
+export const DIFFICULTY = ['TOO EASY', 'EASY', 'JUST RIGHT', 'HARD', 'TOO HARD'];
+export const NEXT = [['easier', 'EASIER'], ['same', 'SAME'], ['harder', 'HARDER']];
+
+export class Telemetry {
+  // app: the game (tl, now); opts: { mobile, lite, Q (URLSearchParams), endpoint }
+  constructor(app, { mobile = false, Q = new URLSearchParams(location.search), endpoint = ENDPOINT } = {}) {
+    this.app = app; this.mobile = mobile;
+    const c = Q.get('collect');
+    this.endpoint = c && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(c) ? c : endpoint;
+    if (Q.get('tester') === '1') put(K.tester, '1'); else if (Q.get('tester') === '0') put(K.tester, null);
+    this.tester = get(K.tester) === '1';
+    // shared unless switched off; a browser that asks not to be tracked starts switched off
+    if (get(K.share) === null) put(K.share, navigator.globalPrivacyControl || navigator.doNotTrack === '1' ? '0' : '1');
+    if (this.endpoint && this.sharing && !get(K.pid)) this._newId();      // (no collector: no id is made, nothing is kept)
+    this.lastT = -Infinity; this.ei = 0; this.cur = null; this.lastEnd = null;
+    this.input = { kbd: 0, touch: 0, mouse: 0 };
+    for (const t of ['keydown', 'pointerdown']) addEventListener(t, (e) => {
+      if (!this.cur) return;
+      const k = e.type === 'keydown' ? 'kbd' : e.pointerType === 'touch' || e.pointerType === 'pen' ? 'touch' : 'mouse';
+      this.cur.input[k]++;
+    }, { capture: true, passive: true });
+    addEventListener('pagehide', () => { if (this.cur) this._finish('quit'); this.flush(true); });
+    this.el = null;
+    setTimeout(() => this.flush(), 4000);      // anything left from an earlier visit
+  }
+
+  get sharing() { return get(K.share) === '1'; }
+  get pid() { return get(K.pid); }
+  _newId() { put(K.pid, uuid()); put(K.pkey, uuid()); }
+
+  // Switch sharing on or off. Off forgets this browser's id and drops what has not been sent yet.
+  setSharing(on) {
+    put(K.share, on ? '1' : '0');
+    if (on) { if (!get(K.pid)) this._newId(); }
+    else { put(K.pid, null); put(K.pkey, null); put(K.queue, null); }
+    this.renderData();
+  }
+  // Ask the collector to delete everything sent from this browser; then start over with a new id (if sharing is on).
+  async forget() {
+    const pid = get(K.pid), pkey = get(K.pkey);
+    let ok = true;
+    if (pid && this.endpoint) {
+      try { const r = await fetch(this.endpoint + '/v1/delete', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ pid, pkey }) }); ok = r.ok; } catch (_) { ok = false; }
+    }
+    put(K.queue, null); put(K.runs, null); put(K.ask, null);
+    if (ok) { put(K.pid, null); put(K.pkey, null); if (this.sharing) this._newId(); }
+    return ok;
+  }
+
+  // ── watching the runs (every frame, after the simulation; dt = the frame's length in ms) ─────────────────────
+  sample(tl, T, dt = 0) {
+    if (!(T > this.lastT)) return;
+    const T0 = this.lastT; this.lastT = T;
+    const ph = tl.phaseAt(T).phase, st = tl.stateAt(T), evs = tl.gameEvents(T0, T);
+    for (const e of evs) {
+      if (e.k === 'run') { if (this.cur) this._finish(this.cur.over ? this.cur.cause : 'quit'); if (!st.g.free) this._start(tl, T, st); }
+      else if (!this.cur) continue;
+      else if (e.k === 'over') { this.cur.over = 1; this.cur.cause = e.kind === 2 ? 'bust' : 'crash'; this.cur.overs++; }
+      else if (e.k === 'revive') { this.cur.over = 0; this.cur.rewinds++; }
+    }
+    const R = this.cur;
+    if (!R) return;
+    // the run has ended once the home screen is back (a new run ends it above)
+    if (ph === 'home' || ph === 'idle') { this._finish(R.over ? R.cause : 'quit'); return; }
+    if (st.run !== R.n) return;
+    const g = st.g;
+    R.g = g; R.tapes = st.tapes;
+    // lane changes asked for, counted from the event log (it only grows at its end while a run is played)
+    while (this.ei < tl.events.length && tl.events[this.ei].t <= T) { const e = tl.events[this.ei++]; if (e.type === 'lane' && e.t >= R.T) R.lanes++; }
+    // frame rate while driving (a histogram of whole fps, so the 5th percentile costs nothing)
+    if (ph === 'cruise' && !st.paused && !st.over && dt > 0 && dt < 250) { R.fps[Math.min(120, Math.round(1000 / dt))]++; R.frames++; R.ms += dt; }
+    // the difficulty question, on the results screen
+    const panel = st.over && T - st.overT >= GAME.overLock;
+    if (panel && R.ask === undefined) R.ask = this._shouldAsk(R);
+    this.render(panel ? R : null);
+  }
+
+  _start(tl, T, st) {
+    const n = (+get(K.runs) || 0) + 1; put(K.runs, String(n));
+    while (this.ei < tl.events.length && tl.events[this.ei].t < T) this.ei++;
+    this.cur = {
+      id: uuid(), n: st.run, T, idx: n, lv0: st.g.lv0 | 0, g: st.g, tapes: st.tapes, over: 0, cause: 'quit', overs: 0, rewinds: 0, lanes: 0,
+      input: { kbd: 0, touch: 0, mouse: 0 }, fps: new Uint32Array(121), frames: 0, ms: 0,
+      gap: this.lastEnd === null ? null : r1((performance.now() - this.lastEnd) / 1000),
+      ask: undefined, difficulty: null, next: null,
+    };
+  }
+
+  _shouldAsk(R) {
+    if (!this.endpoint || !this.sharing || R.g.gt < ASK_MIN_S) return false;
+    if (this.tester) return true;
+    let a; try { a = JSON.parse(get(K.ask) || 'null'); } catch (_) { a = null; }
+    a = a || { last: -99, day: '', n: 0 };
+    if (R.idx < 2 || R.idx - a.last < ASK_EVERY) return false;
+    const d = today();
+    if (a.day === d && a.n >= ASK_PER_DAY) return false;
+    put(K.ask, JSON.stringify({ last: R.idx, day: d, n: a.day === d ? a.n + 1 : 1 }));
+    return true;
+  }
+
+  _finish(cause) {
+    const R = this.cur; this.cur = null; this.lastEnd = performance.now();
+    this.render(null);
+    if (!R || R.g.free || !this.sharing || !this.endpoint) return;
+    if (R.g.gt < 1 && !R.overs) return;          // started and left at once: nothing to learn from
+    R.cause = cause;
+    this._queue(this.record(R));
+    this.flush();
+  }
+
+  // the summary that is sent. Field names as in the stage-five design doc.
+  record(R) {
+    const g = R.g, fps = R.fps;
+    let p5 = 0; { let acc = 0; const cut = R.frames * 0.05; for (let i = 0; i <= 120; i++) { acc += fps[i]; if (acc >= cut && R.frames) { p5 = i; break; } } }
+    const inp = R.input, input = inp.touch >= inp.kbd && inp.touch >= inp.mouse && inp.touch ? 'touch' : inp.mouse > inp.kbd ? 'mouse' : 'kbd';
+    let skill = null;
+    try { skill = window.MC && MC.skillSummary ? MC.skillSummary() : null; } catch (_) { skill = null; }
+    const host = location.hostname;
+    const rec = {
+      schema_ver: SCHEMA, run_id: R.id, pid: get(K.pid), pkey: get(K.pkey), game_rev: GAME_REV, build: window.__BUILD || null, dda_ver: DDA_VER, tester: this.tester ? 1 : 0,
+      site: /itch\.(io|zone)$/.test(host) ? 'itch' : /github\.io$/.test(host) ? 'pages' : location.protocol === 'file:' ? 'file' : 'other',
+      device: this.mobile ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'desktop', input,
+      fps_avg: R.ms ? r1(R.frames * 1000 / R.ms) : null, fps_p5: R.frames ? p5 : null, render_tier: window.MC ? MC.tier : null,
+      run_index: R.idx, gap_s: R.gap, start_lv: R.lv0, end_lv: g.lvN | 0, duration_s: r1(g.gt), score: Math.floor(g.score), end_cause: R.cause,
+      rewinds: R.rewinds, overs: R.overs, lives_left: g.lives,
+      survey_shown: R.ask ? 1 : 0, difficulty: R.difficulty, next_pref: R.next,
+      stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph) },
+      metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: null,
+    };
+    // keep it small: the timeline goes first if it has to
+    if (JSON.stringify(rec).length > MAX_BYTES) rec.timeline = null;
+    if (JSON.stringify(rec).length > MAX_BYTES) rec.metrics = null;
+    return rec;
+  }
+
+  // ── sending ───────────────────────────────────────────────────────────────────────────────────────────────
+  queue() { try { return JSON.parse(get(K.queue) || '[]'); } catch (_) { return []; } }
+  _queue(rec) { const q = this.queue(); q.push(rec); while (q.length > MAX_QUEUE) q.shift(); put(K.queue, JSON.stringify(q)); }
+  // Send what is waiting. text/plain keeps it a "simple" request (no CORS preflight). On the way out of the page: a beacon.
+  async flush(leaving = false) {
+    if (!this.endpoint || !this.sharing || this.sending) return;
+    const q = this.queue();
+    if (!q.length) return;
+    const url = this.endpoint + '/v1/run';
+    if (leaving) {
+      if (navigator.sendBeacon) { const left = q.filter((r) => !navigator.sendBeacon(url, new Blob([JSON.stringify(r)], { type: 'text/plain' }))); put(K.queue, left.length ? JSON.stringify(left) : null); }
+      return;
+    }
+    this.sending = true;
+    try {
+      for (const r of q) {
+        let ok = false;
+        try { const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(r), keepalive: true }); ok = res.ok || (res.status >= 400 && res.status < 500); } catch (_) { ok = false; }   // (4xx: the collector will never take it; drop it)
+        if (!ok) break;
+        put(K.queue, JSON.stringify(this.queue().filter((x) => x.run_id !== r.run_id)));
+      }
+    } finally { this.sending = false; }
+  }
+
+  // ── on screen: the question on the results screen, the one-time notice, and DATA in the settings ─────────────
+  mount() {
+    if (!this.endpoint) return;         // no collector yet: nothing on screen (nothing would be sent)
+    const card = document.getElementById('rs-card'), btns = card && card.querySelector('.ov-btns');
+    if (!card || !btns) return;
+    const ask = document.createElement('div');
+    ask.className = 'rs-ask'; ask.id = 'rs-ask'; ask.hidden = true;
+    ask.innerHTML = `<div class="ask-q" data-q="1"><p class="ask-cap" id="ask-cap1">HOW WAS THE DIFFICULTY?</p><div class="ask-row" role="group" aria-labelledby="ask-cap1">${DIFFICULTY.map((t, i) => `<button type="button" class="ask-b" data-v="${i + 1}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
+      + `<div class="ask-q" data-q="2" hidden><p class="ask-cap" id="ask-cap2">NEXT RUN? <small>OPTIONAL</small></p><div class="ask-row" role="group" aria-labelledby="ask-cap2">${NEXT.map(([v, t], i) => `<button type="button" class="ask-b" data-n="${v}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
+      + `<p class="ask-thanks" hidden>THANKS · IT HELPS TUNE THE CHASE</p>`
+      + `<p class="ask-note" hidden>Anonymous run stats help tune the difficulty. <a href="https://leozhang8654.github.io/midnight-cruise/privacy.html" target="_blank" rel="noopener">Privacy</a> · turn off in SETTINGS → DATA</p>`;
+    card.insertBefore(ask, btns);
+    ask.addEventListener('click', (e) => { const b = e.target.closest('.ask-b'); if (b) this._answer(b.dataset.v ? +b.dataset.v : null, b.dataset.n || null); });
+    // 1–5 answer the question while it is up (before the colour presets get the digits)
+    addEventListener('keydown', (e) => {
+      if (ask.hidden || e.repeat || !/^[1-5]$/.test(e.key) || !this.shown) return;
+      const R = this.shown, k = +e.key;
+      if (R.difficulty === null) this._answer(k, null);
+      else if (R.next === null && k <= 3) this._answer(null, NEXT[k - 1][0]);
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, { capture: true });
+    // settings · DATA
+    const body = document.querySelector('#deck .deck-body');
+    if (body) {
+      const cap = document.createElement('p'); cap.className = 'deck-cap'; cap.textContent = 'DATA';
+      const box = document.createElement('div'); box.className = 'data';
+      box.innerHTML = `<div class="data-row"><button id="share" class="key" type="button" aria-pressed="true"><i class="auto-led" aria-hidden="true"></i>SHARE RUN STATS</button><button id="forget" class="key" type="button">DELETE MY DATA</button></div>`
+        + `<p class="diff-note" id="data-note"></p>`;
+      body.append(cap, box);
+      box.querySelector('#share').addEventListener('click', () => this.setSharing(!this.sharing));
+      box.querySelector('#forget').addEventListener('click', async () => { const n = document.getElementById('data-note'); n.textContent = 'Deleting…'; const ok = await this.forget(); this._note = ok ? 'Deleted.' : 'Could not reach the server. Try again later.'; this.renderData(); });
+    }
+    this.el = { ask, q1: ask.children[0], q2: ask.children[1], thanks: ask.children[2], note: ask.children[3], share: document.getElementById('share'), forget: document.getElementById('forget'), dataNote: document.getElementById('data-note') };
+    this.render(null, true); this.renderData();
+  }
+
+  _answer(v, n) {
+    const R = this.shown; if (!R) return;
+    if (v && R.difficulty === null) R.difficulty = v;
+    if (n && R.difficulty !== null && R.next === null) R.next = n;
+    this.render(R, true);
+  }
+
+  // R: the run whose results screen is up (null: none). Touches the page only when something changed.
+  render(R = this.shown ?? null, force = false) {
+    const E = this.el; if (!E) return;
+    if (R && !this.sharing) R.ask = false;
+    if (R && R.notice === undefined) { R.notice = this.sharing && !R.ask && !get(K.noticed); if (R.notice) put(K.noticed, '1'); }   // once per browser, on a screen without the question
+    const key = R ? `${R.id}|${R.ask}|${R.difficulty}|${R.next}` : '';
+    if (key === this._key && !force) return;
+    this._key = key; this.shown = R;
+    E.ask.hidden = !(R && (R.ask || R.notice));
+    if (E.ask.hidden) return;
+    E.note.hidden = !R.notice;
+    E.q1.hidden = !R.ask || R.difficulty !== null;
+    E.q2.hidden = !R.ask || R.difficulty === null || R.next !== null;
+    E.thanks.hidden = !R.ask || R.next === null;
+  }
+  // settings · DATA
+  renderData() {
+    const E = this.el; if (!E || !E.share) return;
+    const s = this.sharing;
+    E.share.setAttribute('aria-pressed', String(s));
+    E.forget.disabled = !get(K.pid) && !this.queue().length;
+    E.dataNote.textContent = this._note || (s ? `Anonymous stats of each run (no name, no IP) help tune the difficulty${this.tester ? ' · TESTER' : ''}.` : 'Off: nothing is sent from this browser.');
+    this._note = '';
+  }
+}
