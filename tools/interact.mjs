@@ -2,8 +2,17 @@
 // Runs in free mode (?free=1: no traffic), so the controls can be exercised without a crash ending the run.
 // The game itself is covered by tools/game-test.mjs (simulation) and tools/game-ui.mjs (browser).
 import { chromium } from 'playwright-core';
-const W = +(process.argv[2] || 1920), H = +(process.argv[3] || 1080);
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+// Usage: node tools/interact.mjs [width] [height] [--real-audio]
+// By default Chrome renders audio into a fake output stream (--disable-audio-output) that is pulled at real-time
+// rate, so the worklet-signal and clock checks give a real result even when this machine's audio device is missing,
+// asleep or stalled. --real-audio sends the sound to the machine's output device instead (the old behaviour).
+const argv = process.argv.slice(2), realAudio = argv.includes('--real-audio'), [aw, ah] = argv.filter((a) => !a.startsWith('--'));
+const W = +(aw || 1920), H = +(ah || 1080);
+const mac = process.platform === 'darwin';
+const gpu = mac ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const exe = process.env.CHROME_PATH; // optional: a specific Chrome/Chromium binary
+const b = await chromium.launch({ ...(exe ? { executablePath: exe } : mac ? { channel: 'chrome' } : {}), headless: true, args: [...gpu, '--autoplay-policy=no-user-gesture-required', ...(realAudio ? [] : ['--disable-audio-output'])] });
+console.log(`audio output: ${realAudio ? "this machine's device" : 'fake real-time stream (--disable-audio-output)'}`);
 const p = await b.newPage({ viewport: { width: W, height: H } });
 const errors = [];
 p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -27,7 +36,7 @@ await p.waitForTimeout(1500);
 const lv = await p.evaluate(() => ({ level: MC._audio.level, renderT: MC._audio.renderT, T: MC.state().T }));
 const clk = await p.evaluate(async () => { const c = MC._audio.ctx, t0 = c.currentTime; await new Promise((r) => setTimeout(r, 500)); return c.currentTime - t0; });
 const deviceOk = clk > 0.3;
-if (!deviceOk) console.log(`SKIP  worklet signal checks — this machine's audio output device is not running (context clock advanced ${clk.toFixed(3)} s in 0.5 s); the stall is reported on the deck LCD`);
+if (!deviceOk) console.log(`SKIP  worklet signal checks — the audio output is not running (context clock advanced ${clk.toFixed(3)} s in 0.5 s); the stall is reported on the deck LCD`);
 const ns = await p.evaluate(() => MC._audio.samples);
 ok('CC0 samples loaded into the worklet', ns === 9, `${ns}/9`);
 if (deviceOk) ok('worklet producing signal', lv.level > 0.001, `rms=${lv.level?.toFixed(4)} audioT=${lv.renderT?.toFixed(3)} picT=${lv.T.toFixed(3)}`);
@@ -59,7 +68,8 @@ await p.mouse.click(W * 0.2, H * 0.45); await p.waitForTimeout(100);
 ok('click on the left half of the scene → left lane', (await lane()) === -1);
 await p.mouse.click(W * 0.8, H * 0.45); await p.waitForTimeout(450);
 s = await st(); ok('click on the right half → back to the centre lane', (await lane()) === 0 && Math.abs(s.steer) < 0.05, `x=${s.steer.toFixed(2)} lanes`);
-// turbo
+// turbo (the speed before the press is the baseline: on a slow renderer the boost is already under way a few round trips later)
+const vPre = (await st()).vel;
 await p.click('#turbo');
 await p.waitForTimeout(100);
 let tb = await p.evaluate(() => { const T = MC.state().T; const t = MC.tl.turboAt(T); return t && { antic: t.antic, onGrid: (() => { const k = (t.I - MC.tl.phaseAt(T).seg.C) / 0.25; return Math.abs(k - Math.round(k)) < 1e-6; })() }; });
@@ -69,7 +79,7 @@ const nT = await p.evaluate(() => MC.tl.nitros(MC.state().T).length);
 ok('no overlapping nitro', nT === 1, `bursts=${nT}`);
 const rdy = await p.evaluate(() => document.getElementById('turbo').dataset.ready);
 ok('nitro shows it is not ready once the charge is spent', rdy === 'false' && (await p.getAttribute('#turbo', 'data-n')) === '0');
-const boost = await p.evaluate(async () => { const v0 = MC.state().road.vel; await new Promise((r) => setTimeout(r, 900)); return { v0, v1: MC.state().road.vel }; });
+const boost = await p.evaluate(async (v0) => { await new Promise((r) => setTimeout(r, 900)); return { v0, v1: MC.state().road.vel }; }, vPre);
 ok('nitro boosts the speed', boost.v1 > boost.v0 * 1.5, `${boost.v0.toFixed(0)} → ${boost.v1.toFixed(0)} u/s`);
 ok('free mode hides the game HUD and never ends the run', await p.evaluate(() => getComputedStyle(document.getElementById('ghud')).visibility === 'hidden' && !MC.state().ui.g.over));
 // the deck is the settings panel behind the gear key: closed until asked for, and opening it pauses the run
