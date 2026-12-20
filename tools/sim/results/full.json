@@ -1,0 +1,1001 @@
+{
+ "secs": 300,
+ "seeds": 100,
+ "lv": 0,
+ "cells": {
+  "novice/fixed": {
+   "firstOver": 87.87083333333385,
+   "final": 179.6333333332504,
+   "survived": 0.05,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 5.7,
+    "180": 8.39,
+    "300": 14.37
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.73,
+    "180": 0.49,
+    "300": 0.05
+   },
+   "hitsPerMin": 2.345564791927906,
+   "trappedPerMin": 6.939827393226223,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 219210,
+   "rating60": null,
+   "rating": null
+  },
+  "novice/survival": {
+   "firstOver": 92.92499999999592,
+   "final": 186.13749999991114,
+   "survived": 0.06,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.41,
+    "120": 5.04,
+    "180": 7.49,
+    "300": 13.05
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.97,
+    "120": 0.74,
+    "180": 0.51,
+    "300": 0.06
+   },
+   "hitsPerMin": 2.2594018694794142,
+   "trappedPerMin": 7.004478549711585,
+   "reversals": 5.81,
+   "paceChanges": 8.58,
+   "score": 217826,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 6.879499999995561,
+    "wins": 48,
+    "losses": 44,
+    "dLv": -1.2191
+   }
+  },
+  "novice/observer": {
+   "firstOver": 89.48333333333238,
+   "final": 167.90833333326106,
+   "survived": 0.04,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.91,
+    "120": 4.98,
+    "180": 7.3,
+    "300": 13.3
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.78,
+    "180": 0.46,
+    "300": 0.04
+   },
+   "hitsPerMin": 2.349925597159027,
+   "trappedPerMin": 6.8880688806916135,
+   "reversals": 4.69,
+   "paceChanges": 17.99,
+   "score": 196332,
+   "rating60": 49.618556701030926,
+   "rating": 48.24,
+   "vsBase": {
+    "dFinal": 0.9547916666638764,
+    "wins": 38,
+    "losses": 49,
+    "dLv": -1.1589
+   }
+  },
+  "average/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.8,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.98,
+    "180": 0.94,
+    "300": 0.8
+   },
+   "hitsPerMin": 0.9723035588905986,
+   "trappedPerMin": 4.065033833357426,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 648839,
+   "rating60": null,
+   "rating": null
+  },
+  "average/survival": {
+   "firstOver": 289.341666666484,
+   "final": 300,
+   "survived": 0.79,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 6.81,
+    "180": 10.22,
+    "300": 17.47
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.98,
+    "180": 0.95,
+    "300": 0.79
+   },
+   "hitsPerMin": 0.9899216045955916,
+   "trappedPerMin": 3.942655509055991,
+   "reversals": 5.99,
+   "paceChanges": 9.31,
+   "score": 645975,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": -1.404375000000648,
+    "wins": 13,
+    "losses": 15,
+    "dLv": 1.7665
+   }
+  },
+  "average/observer": {
+   "firstOver": 262.1916666665087,
+   "final": 300,
+   "survived": 0.84,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.29,
+    "120": 6.89,
+    "180": 10.56,
+    "300": 17.89
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.98,
+    "180": 0.96,
+    "300": 0.84
+   },
+   "hitsPerMin": 0.9857086001876589,
+   "trappedPerMin": 3.8817541669783235,
+   "reversals": 5.67,
+   "paceChanges": 36.16,
+   "score": 625293,
+   "rating60": 61.696969696969695,
+   "rating": 65.48,
+   "vsBase": {
+    "dFinal": 1.6263333333395469,
+    "wins": 17,
+    "losses": 12,
+    "dLv": 2.7354000000000003
+   }
+  },
+  "skilled/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 1,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 1
+   },
+   "hitsPerMin": 0.282,
+   "trappedPerMin": 1.632,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 721648,
+   "rating60": null,
+   "rating": null
+  },
+  "skilled/survival": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.97,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 8.4,
+    "180": 13.2,
+    "300": 21.22
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 0.97
+   },
+   "hitsPerMin": 0.31139066204696586,
+   "trappedPerMin": 1.6393211627762847,
+   "reversals": 2.52,
+   "paceChanges": 4.66,
+   "score": 713860,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": -1.3397916666712195,
+    "wins": 0,
+    "losses": 3,
+    "dLv": 5.603899999999998
+   }
+  },
+  "skilled/observer": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.99,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.47,
+    "120": 7.82,
+    "180": 12.5,
+    "300": 22.19
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 0.99
+   },
+   "hitsPerMin": 0.3305224090298293,
+   "trappedPerMin": 1.7006880319171218,
+   "reversals": 1.68,
+   "paceChanges": 37.4,
+   "score": 713150,
+   "rating60": 65.91,
+   "rating": 73.7,
+   "vsBase": {
+    "dFinal": -0.47416666666815954,
+    "wins": 0,
+    "losses": 1,
+    "dLv": 6.919699999999998
+   }
+  },
+  "expert/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 1,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 1
+   },
+   "hitsPerMin": 0.124,
+   "trappedPerMin": 0.776,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 744629,
+   "rating60": null,
+   "rating": null
+  },
+  "expert/survival": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 1,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 8.4,
+    "180": 13.2,
+    "300": 22.8
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 1
+   },
+   "hitsPerMin": 0.144,
+   "trappedPerMin": 0.724,
+   "reversals": 1.36,
+   "paceChanges": 2.97,
+   "score": 725806,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 0,
+    "wins": 0,
+    "losses": 0,
+    "dLv": 6.757299999999999
+   }
+  },
+  "expert/observer": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 1,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.47,
+    "120": 7.96,
+    "180": 12.99,
+    "300": 23.33
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 1,
+    "300": 1
+   },
+   "hitsPerMin": 0.1,
+   "trappedPerMin": 0.76,
+   "reversals": 0.87,
+   "paceChanges": 35.47,
+   "score": 736817,
+   "rating60": 66.83,
+   "rating": 77.15,
+   "vsBase": {
+    "dFinal": 0,
+    "wins": 0,
+    "losses": 0,
+    "dLv": 8.306600000000001
+   }
+  },
+  "quick/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.84,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.95,
+    "180": 0.91,
+    "300": 0.84
+   },
+   "hitsPerMin": 0.7269450213374116,
+   "trappedPerMin": 1.6221443799576662,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 680769,
+   "rating60": null,
+   "rating": null
+  },
+  "quick/survival": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.86,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 6.84,
+    "180": 11.6,
+    "300": 19.25
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.96,
+    "180": 0.92,
+    "300": 0.86
+   },
+   "hitsPerMin": 0.7205467174945746,
+   "trappedPerMin": 1.6720104839191612,
+   "reversals": 4.46,
+   "paceChanges": 7.52,
+   "score": 685136,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 2.469916666668275,
+    "wins": 12,
+    "losses": 9,
+    "dLv": 3.3726000000000003
+   }
+  },
+  "quick/observer": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.85,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.4,
+    "120": 7.61,
+    "180": 11.95,
+    "300": 21
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.93,
+    "180": 0.9,
+    "300": 0.85
+   },
+   "hitsPerMin": 0.7307865609865125,
+   "trappedPerMin": 1.5891364565830968,
+   "reversals": 3.41,
+   "paceChanges": 33.64,
+   "score": 682951,
+   "rating60": 65.94897959183673,
+   "rating": 71.31,
+   "vsBase": {
+    "dFinal": -0.6411249999974913,
+    "wins": 10,
+    "losses": 10,
+    "dLv": 5.0357
+   }
+  },
+  "planner/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.91,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 0.98,
+    "180": 0.98,
+    "300": 0.91
+   },
+   "hitsPerMin": 0.8743181860292406,
+   "trappedPerMin": 6.391142796467266,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 665153,
+   "rating60": null,
+   "rating": null
+  },
+  "planner/survival": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.93,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 6.81,
+    "180": 10.53,
+    "300": 17.5
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 1,
+    "180": 0.99,
+    "300": 0.93
+   },
+   "hitsPerMin": 0.8365451929592764,
+   "trappedPerMin": 6.522627736407111,
+   "reversals": 5.92,
+   "paceChanges": 9.35,
+   "score": 663152,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 4.593458333333005,
+    "wins": 9,
+    "losses": 6,
+    "dLv": 2.8182000000000005
+   }
+  },
+  "planner/observer": {
+   "firstOver": 297.795833333143,
+   "final": 300,
+   "survived": 0.9,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.26,
+    "120": 6.85,
+    "180": 10.16,
+    "300": 16.97
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 0.99,
+    "180": 0.99,
+    "300": 0.9
+   },
+   "hitsPerMin": 0.8685360826027161,
+   "trappedPerMin": 6.452856106661024,
+   "reversals": 4.57,
+   "paceChanges": 36.98,
+   "score": 666493,
+   "rating60": 59.18,
+   "rating": 61,
+   "vsBase": {
+    "dFinal": 1.9462083333296396,
+    "wins": 8,
+    "losses": 7,
+    "dLv": 2.1376
+   }
+  },
+  "daredevil/fixed": {
+   "firstOver": 120.4708333333042,
+   "final": 223.80416666654355,
+   "survived": 0.32,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 8.71,
+    "300": 14.42
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.84,
+    "180": 0.62,
+    "300": 0.32
+   },
+   "hitsPerMin": 1.5688296426812802,
+   "trappedPerMin": 18.445718725170025,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 460481,
+   "rating60": null,
+   "rating": null
+  },
+  "daredevil/survival": {
+   "firstOver": 123.31249999996828,
+   "final": 253.04166666651696,
+   "survived": 0.41,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.22,
+    "120": 6.32,
+    "180": 9.89,
+    "300": 16.34
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.89,
+    "180": 0.69,
+    "300": 0.41
+   },
+   "hitsPerMin": 1.4408584566200708,
+   "trappedPerMin": 18.681111836105195,
+   "reversals": 5.17,
+   "paceChanges": 8.18,
+   "score": 537275,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 14.755833333337302,
+    "wins": 43,
+    "losses": 36,
+    "dLv": 1.3288999999999995
+   }
+  },
+  "daredevil/observer": {
+   "firstOver": 125.8583333332993,
+   "final": 266.7833333331712,
+   "survived": 0.41,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.7,
+    "120": 4.71,
+    "180": 6.88,
+    "300": 11.69
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.89,
+    "180": 0.74,
+    "300": 0.41
+   },
+   "hitsPerMin": 1.41092303295072,
+   "trappedPerMin": 18.534279915354485,
+   "reversals": 5.26,
+   "paceChanges": 19.43,
+   "score": 643506,
+   "rating60": 39.42857142857143,
+   "rating": 44.7,
+   "vsBase": {
+    "dFinal": 17.88762500000105,
+    "wins": 45,
+    "losses": 33,
+    "dLv": -1.3753000000000002
+   }
+  },
+  "hoarder/fixed": {
+   "firstOver": 139.62083333328678,
+   "final": 300,
+   "survived": 0.5,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 8.7,
+    "300": 14.43
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.91,
+    "180": 0.81,
+    "300": 0.5
+   },
+   "hitsPerMin": 1.0611477182569036,
+   "trappedPerMin": 3.9456069893616967,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 519925,
+   "rating60": null,
+   "rating": null
+  },
+  "hoarder/survival": {
+   "firstOver": 129.5499999999626,
+   "final": 298.7583333331421,
+   "survived": 0.49,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.6,
+    "120": 6.58,
+    "180": 10.07,
+    "300": 16.94
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.88,
+    "180": 0.75,
+    "300": 0.49
+   },
+   "hitsPerMin": 1.0995824254992694,
+   "trappedPerMin": 4.003996694231822,
+   "reversals": 4.91,
+   "paceChanges": 7.53,
+   "score": 518841,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": -7.466416666661801,
+    "wins": 32,
+    "losses": 36,
+    "dLv": 0.7065999999999998
+   }
+  },
+  "hoarder/observer": {
+   "firstOver": 135.37916666662397,
+   "final": 300,
+   "survived": 0.52,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.27,
+    "120": 6.58,
+    "180": 9.42,
+    "300": 16.2
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.94,
+    "180": 0.78,
+    "300": 0.52
+   },
+   "hitsPerMin": 1.0787454478749376,
+   "trappedPerMin": 4.021870556219701,
+   "reversals": 7.7,
+   "paceChanges": 31.3,
+   "score": 522406,
+   "rating60": 60.39393939393939,
+   "rating": 60.03,
+   "vsBase": {
+    "dFinal": 4.905291666666056,
+    "wins": 38,
+    "losses": 33,
+    "dLv": 1.2026999999999999
+   }
+  },
+  "fumbler/fixed": {
+   "firstOver": 120.83749999997053,
+   "final": 270.1708333331681,
+   "survived": 0.4,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 8.69,
+    "300": 14.38
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.89,
+    "180": 0.76,
+    "300": 0.4
+   },
+   "hitsPerMin": 1.6818713672819279,
+   "trappedPerMin": 4.571240126458573,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 451956,
+   "rating60": null,
+   "rating": null
+  },
+  "fumbler/survival": {
+   "firstOver": 115.1624999999757,
+   "final": 261.98333333317555,
+   "survived": 0.31,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.93,
+    "120": 5.47,
+    "180": 8.76,
+    "300": 15.36
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.96,
+    "120": 0.91,
+    "180": 0.75,
+    "300": 0.31
+   },
+   "hitsPerMin": 1.7277804580764609,
+   "trappedPerMin": 4.472054509003295,
+   "reversals": 6.91,
+   "paceChanges": 10.51,
+   "score": 400687,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": -4.548333333346878,
+    "wins": 35,
+    "losses": 46,
+    "dLv": -0.9714999999999998
+   }
+  },
+  "fumbler/observer": {
+   "firstOver": 114.70416666664278,
+   "final": 245.54166666652378,
+   "survived": 0.33,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.23,
+    "120": 6.29,
+    "180": 9.1,
+    "300": 16.12
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.91,
+    "180": 0.77,
+    "300": 0.33
+   },
+   "hitsPerMin": 1.7487802141832338,
+   "trappedPerMin": 4.558853054612197,
+   "reversals": 7.53,
+   "paceChanges": 28.36,
+   "score": 398509,
+   "rating60": 59.44897959183673,
+   "rating": 60.464646464646464,
+   "vsBase": {
+    "dFinal": -6.990833333340443,
+    "wins": 29,
+    "losses": 44,
+    "dLv": 0.11870000000000001
+   }
+  },
+  "learner/fixed": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.91,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 9,
+    "300": 15
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.96,
+    "180": 0.92,
+    "300": 0.91
+   },
+   "hitsPerMin": 0.5904773142958323,
+   "trappedPerMin": 2.531830786477094,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 695637,
+   "rating60": null,
+   "rating": null
+  },
+  "learner/survival": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.91,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.5,
+    "120": 5.71,
+    "180": 9.95,
+    "300": 19.3
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.94,
+    "180": 0.91,
+    "300": 0.91
+   },
+   "hitsPerMin": 0.6210926956837004,
+   "trappedPerMin": 2.4843707827348016,
+   "reversals": 3.59,
+   "paceChanges": 6.48,
+   "score": 698903,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": -1.3658749999987763,
+    "wins": 8,
+    "losses": 7,
+    "dLv": 3.6014999999999993
+   }
+  },
+  "learner/observer": {
+   "firstOver": 300,
+   "final": 300,
+   "survived": 0.95,
+   "lvAt": {
+    "30": 1.5,
+    "60": 2.98,
+    "120": 6.06,
+    "180": 9.71,
+    "300": 19.5
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.98,
+    "120": 0.95,
+    "180": 0.95,
+    "300": 0.95
+   },
+   "hitsPerMin": 0.5637100394816584,
+   "trappedPerMin": 2.4878125727677616,
+   "reversals": 2.56,
+   "paceChanges": 35.64,
+   "score": 696480,
+   "rating60": 52.597938144329895,
+   "rating": 74.69,
+   "vsBase": {
+    "dFinal": 5.962833333335598,
+    "wins": 5,
+    "losses": 2,
+    "dLv": 4.611899999999999
+   }
+  },
+  "touch/fixed": {
+   "firstOver": 116.06249999997488,
+   "final": 242.2958333331934,
+   "survived": 0.34,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3,
+    "120": 6,
+    "180": 8.68,
+    "300": 14.4
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.91,
+    "180": 0.71,
+    "300": 0.34
+   },
+   "hitsPerMin": 1.7362474912653398,
+   "trappedPerMin": 6.255752324589361,
+   "reversals": 0,
+   "paceChanges": 0,
+   "score": 351249,
+   "rating60": null,
+   "rating": null
+  },
+  "touch/survival": {
+   "firstOver": 116.72916666664094,
+   "final": 267.6208333331704,
+   "survived": 0.31,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.06,
+    "120": 5.75,
+    "180": 8.39,
+    "300": 14.47
+   },
+   "reached": {
+    "30": 1,
+    "60": 1,
+    "120": 0.91,
+    "180": 0.8,
+    "300": 0.31
+   },
+   "hitsPerMin": 1.7265279077844427,
+   "trappedPerMin": 6.211966638972973,
+   "reversals": 7.03,
+   "paceChanges": 10.58,
+   "score": 425507,
+   "rating60": null,
+   "rating": null,
+   "vsBase": {
+    "dFinal": 9.624416666652266,
+    "wins": 45,
+    "losses": 41,
+    "dLv": -0.4414999999999996
+   }
+  },
+  "touch/observer": {
+   "firstOver": 112.69583333331127,
+   "final": 257.70833333317944,
+   "survived": 0.29,
+   "lvAt": {
+    "30": 1.5,
+    "60": 3.17,
+    "120": 6,
+    "180": 8.3,
+    "300": 14.65
+   },
+   "reached": {
+    "30": 1,
+    "60": 0.99,
+    "120": 0.88,
+    "180": 0.79,
+    "300": 0.29
+   },
+   "hitsPerMin": 1.7363340921930193,
+   "trappedPerMin": 6.177092884034956,
+   "reversals": 7.35,
+   "paceChanges": 28.03,
+   "score": 409052,
+   "rating60": 57.54081632653061,
+   "rating": 56.65,
+   "vsBase": {
+    "dFinal": 3.0986249999875652,
+    "wins": 42,
+    "losses": 39,
+    "dLv": -0.1168000000000001
+   }
+  }
+ },
+ "recognition": {
+  "spearman60": 0.32727272727272727,
+  "spearmanEnd": 0.5727272727272728
+ }
+}

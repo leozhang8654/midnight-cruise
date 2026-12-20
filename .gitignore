@@ -23,3 +23,4 @@ tools/renders/
 # press kit: full-size PNG originals (re-render with tools/promo.mjs) and the itch.io upload zip (a copy of dist/midnight-cruise.html)
 press/raw/
 press/*.zip
+tools/sim/results/*.runs.json

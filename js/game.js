@@ -48,7 +48,12 @@ export function weave(t, k = 0) {
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 // The threat level, and what follows from it: [value at level 0, the limit, change per level] → the value at level lv
 const ramp = (r, lv, up) => (up ? Math.min(r[1], r[0] + r[2] * lv) : Math.max(r[1], r[0] - r[2] * lv));
-export const lvOf = (g) => (g.lv0 || 0) + g.gt / GAME.lvEvery;     // a run can start part-way up (the starting level in the settings)
+// A run can start part-way up (the starting level in the settings). By default the level climbs one every lvEvery seconds; a
+// difficulty algorithm can change how fast it climbs from now on with a 'pace' event (see setPace): lvB is the level banked when the
+// pace last changed (at game time lvT), lvR the pace since (1 = the usual climb, 0 = hold). It never comes down.
+export const lvOf = (g) => (g.lvR === undefined ? (g.lv0 || 0) + g.gt / GAME.lvEvery : g.lvB + (g.gt - g.lvT) * g.lvR / GAME.lvEvery);
+export const PACE_MAX = 4;
+export function setPace(g, rate) { const lv = lvOf(g); g.lvB = lv; g.lvT = g.gt; g.lvR = Math.max(0, Math.min(PACE_MAX, +rate || 0)); }
 export const reactAt = (lv) => ramp(GAME.react, lv);                                   // the time a driver is given to see something coming
 export const blinkAt = (lv) => ramp(GAME.sigBlink, lv), moveAt = (lv) => ramp(GAME.sigMove, lv);   // a lane change: signalled for, steered in
 export const taxiAtFor = (lv) => blinkAt(lv) + moveAt(lv) + 0.5;                        // a planned lane change starts this long before we arrive
@@ -74,7 +79,7 @@ export function freshGame(seed = 1986, free = 0, lv0 = 0) {
   lv0 = free ? 0 : Math.max(0, Math.min(GAME.lvCap, lv0 | 0));
   const d0 = startDist(lv0);
   return {
-    seed, free: free ? 1 : 0, lv0, d0, rs: seed | 0, gt: 0, gd: 0,
+    seed, free: free ? 1 : 0, lv0, d0, rs: seed | 0, gt: 0, gd: 0, lvB: lv0, lvT: 0, lvR: 1,
     veh: new Float64Array(NV * VF), cel: new Float64Array(NC * CF), nid: 1,
     genU: GAME.firstRow, genI: 0, path: 0, lastPat: 0, mid: 0,
     vt: GAME.trafficK * baseAt(d0), tr: 0,                                         // the traffic's speed now, and how far it has carried the rows

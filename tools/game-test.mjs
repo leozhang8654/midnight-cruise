@@ -457,3 +457,19 @@ let crashT;
     ok('the run ends with its chain closed', g.chain === 0 && tl.stateAt(sc.at[0] + 0.5).over !== 0);
   }
 }
+
+// ── the pace of the threat level (a difficulty algorithm's 'pace' event) ──
+{
+  const { lvOf } = await import('../js/game.js');
+  const base = play(4242, 80, { nitro: true }), at = (ev, T) => { const t = new Timeline(); t.load(ev); return t.stateAt(T); };
+  const T1 = C + 30, T2 = C + 70, b1 = at(base.ev, T2);
+  ok('with no pace event the level climbs one every lvEvery seconds, as before', Math.abs(lvOf(b1.g) - b1.g.gt / GAME.lvEvery) < 1e-9, `level ${lvOf(b1.g).toFixed(2)} at ${b1.g.gt.toFixed(1)} s`);
+  const hold = at([...base.ev, { type: 'pace', t: T1, rate: 0 }], T2), g0 = at(base.ev, T1).g;
+  ok('pace 0 holds the level where it was', Math.abs(lvOf(hold.g) - lvOf(g0)) < 0.01 && hold.g.lvN === Math.floor(lvOf(g0)), `${lvOf(g0).toFixed(2)} → ${lvOf(hold.g).toFixed(2)}`);
+  const fast = at([...base.ev, { type: 'pace', t: T1, rate: 2 }], T1 + 20), gf = fast.g;
+  ok('pace 2 climbs twice as fast from that moment, with no jump', Math.abs(lvOf(gf) - (lvOf(g0) + 2 * (gf.gt - g0.gt) / GAME.lvEvery)) < 0.02, `${lvOf(g0).toFixed(2)} → ${lvOf(gf).toFixed(2)} in ${(gf.gt - g0.gt).toFixed(1)} s`);
+  const down = at([...base.ev, { type: 'pace', t: T1, rate: -3 }], T2);
+  ok('a negative pace is taken as 0: the level never comes down', down.g.lvR === 0 && lvOf(down.g) >= lvOf(g0) - 1e-9);
+  const ev = [...base.ev, { type: 'pace', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
+  ok('a pace event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
+}
