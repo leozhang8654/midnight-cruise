@@ -6,12 +6,13 @@
 // the collector stamps the day itself, and keeps no IP address.
 //
 //   ENDPOINT    the collector's address. Empty = off: no request, no id, nothing stored, nothing on screen.
+//               Also off on localhost and for a file opened from disk.
 //   ?tester=1   marks this browser as a tester's (Leo's own runs): every run asks the difficulty question, and the data is
 //               tagged so it is looked at apart from the public's. ?tester=0 clears it.
 //   ?collect=   a local collector for testing (localhost / 127.0.0.1 only).
 import { GAME } from './cue.js';
 
-export const ENDPOINT = '';
+export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
 export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
 export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); stage four sets its own version here
@@ -33,7 +34,9 @@ export class Telemetry {
   constructor(app, { mobile = false, Q = new URLSearchParams(location.search), endpoint = ENDPOINT } = {}) {
     this.app = app; this.mobile = mobile;
     const c = Q.get('collect');
-    this.endpoint = c && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(c) ? c : endpoint;
+    // on a developer's machine (localhost, a file opened from disk) nothing is collected unless ?collect= names a local collector
+    const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    this.endpoint = c && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(c) ? c : local ? '' : endpoint;
     if (Q.get('tester') === '1') put(K.tester, '1'); else if (Q.get('tester') === '0') put(K.tester, null);
     this.tester = get(K.tester) === '1';
     // shared unless switched off; a browser that asks not to be tracked starts switched off
