@@ -1,0 +1,46 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// AI monitor: a developer's window on the skill observer (js/skill.js). Off unless asked for: ?ai=1 opens it, the ` key
+// (backquote) toggles it. It only shows what the observer thinks; nothing in it changes the game.
+// ─────────────────────────────────────────────────────────────────────────────
+const NAMES = { hazard: '危险处理', planning: '路线规划', reaction: '反应能力', stability: '操作稳定', nitro: '氮气策略', learning: '学习能力' };
+const tier = (r) => (r === null ? '观察中' : r < 35 ? '新手' : r < 55 ? '普通' : r < 75 ? '熟练' : '高手');
+const bar = (v, n = 16) => (v === null ? '·'.repeat(n) : '█'.repeat(Math.round((v / 100) * n)).padEnd(n, '░'));
+const pad = (s, n) => { let w = 0; for (const ch of s) w += ch.charCodeAt(0) > 0x2e80 ? 2 : 1; return s + ' '.repeat(Math.max(0, n - w)); };   // (CJK is two columns wide)
+
+export class Monitor {
+  constructor(observer, { open = false } = {}) {
+    this.ob = observer; this.at = 0;
+    const el = (this.el = document.createElement('pre'));
+    el.id = 'ai-monitor'; el.setAttribute('aria-hidden', 'true'); el.hidden = !open;
+    Object.assign(el.style, {
+      position: 'fixed', right: '8px', top: '56px', margin: 0, zIndex: 9, pointerEvents: 'none',
+      font: '11px/1.4 ui-monospace, Menlo, Consolas, monospace', color: '#b8ff2e', background: 'rgba(6,2,18,.78)',
+      border: '1px solid rgba(184,255,46,.35)', borderRadius: '6px', padding: '8px 10px', whiteSpace: 'pre',
+    });
+    document.body.appendChild(el);
+    addEventListener('keydown', (e) => { if (e.code === 'Backquote' && !e.repeat) { el.hidden = !el.hidden; this.at = 0; } });
+  }
+  update(now) {
+    if (this.el.hidden || now - this.at < 250) return;
+    this.at = now;
+    const s = this.ob.snapshot(), P = s.parts, L = [];
+    const row = (k, v) => L.push(`${pad(k, 12)}${v}`);
+    L.push('MIDNIGHT CRUISE  AI MONITOR', '只观察 · 不改变游戏', '──────────────────────────────');
+    row('玩家水平', tier(s.rating));
+    row('综合评分', s.rating === null ? '—' : `${s.rating} / 100`);
+    row('判断可信度', `${Math.round(s.confidence * 100)}%`);
+    row('当前压力', `${s.pressure} / 100`);
+    row('反应速度', s.reactMs === null ? '—' : `${s.reactMs} ms`);
+    row('攻击躲避率', s.avoidRate === null ? '—' : `${(s.avoidRate * 100).toFixed(1)}%`);
+    L.push('──────────────────────────────');
+    for (const k of Object.keys(NAMES)) L.push(`${pad(NAMES[k], 9)}${bar(P[k])} ${P[k] === null ? ' —' : String(P[k]).padStart(3)}`);
+    L.push('──────────────────────────────');
+    row('当前难度', `LV ${s.lv}`);
+    row('建议难度', `LV ${s.suggestLv}  (${s.pace}/分钟)`);
+    row('调整趋势', s.holding ? '‖ 暂停升级' : s.trend > 0 ? '↑ 逐渐提高' : s.trend < 0 ? '↓ 放慢' : '= 维持');
+    row('下次评估', s.nextDecide === null ? '—' : `${s.nextDecide.toFixed(1)} s`);
+    L.push('──────────────────────────────', '最近记录');
+    for (const l of s.log.slice(-4)) L.push(` ${String(l.t).padStart(5)}s ${l.msg}`);
+    this.el.textContent = L.join('\n');
+  }
+}

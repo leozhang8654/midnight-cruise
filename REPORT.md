@@ -19,6 +19,46 @@ Your feedback was that the slam chord sounded like noise and that the site playe
   - Measured over the 0.8 s after the slam, spectral flatness fell from 0.68 to 0.55 (0 = tonal, 1 = noise) and energy above 4 kHz from 13.6 % to 4.9 %.
   - The previous render is kept as `renders/audio/ignition_v1_synth_only.wav` for A/B comparison.
 
+## Revision 51: a skill observer that only watches (dynamic difficulty, stage one)
+
+You want the difficulty to follow the player instead of climbing one level every 20 s for everyone. Stage one is a system that watches a run and says how good the driver is and what level would suit them, **without changing the game**: the level still climbs exactly as before, and every run plays frame for frame as it did.
+
+### What it watches (`js/skill.js`)
+
+It reads only what the timeline already records: the lane presses and nitro, the events the simulation derives (warnings, dodges, hits, passes, cells, charges, rewinds) and the forecast of the road the police plan with (`js/foresight.js`). Six parts, each 0–100, or "—" while there is too little data:
+
+| Part | Weight | How it is measured |
+|---|---|---|
+| Hazard handling | 30 % | Every police attack, cut-in and pass of traffic is a test with a difficulty (by kind of attack, plus the level). A logistic model (P(through) = σ(ability − difficulty)) is nudged after each one, so getting past a barrage at level 15 counts for far more than passing a saloon at level 0. |
+| Route planning | 25 % | At each lane change, how far ahead the lane left was going to be blocked: the share of moves made with more than a second to spare, how tight the latest quarter of moves are, and how rarely a move goes into a lane with no way through when staying put was fine. |
+| Reaction | 15 % | From an attack's warning on the driver's lane to their first move out of it. The quickest third of the last twenty counts (a driver with time to spare does not always move at once); never moving counts as very late. |
+| Stability | 10 % | Pointless back-and-forth (a move nothing called for, then straight back within 0.7 s) and sideswipes from steering into something, per minute. |
+| Nitro | 10 % | Cells wasted while the stock is full, and how soon a charge is fired to win a lost life back; outrunning an attack scores a little. |
+| Learning | 10 % | Against the ability fitted to everything so far, does the driver do better in the last minute than in the two before it? 50 = no change. From 2:30 of driving. |
+
+A part with no data is left out and the others fill its share. **Ability and pressure are kept apart**: the rating builds up over the session (and is pulled towards 50 while the evidence is thin), the pressure (0–100) is the moment: the last life, a recent hit, the stars, an attack under way, how crowded the next two seconds of road are. **After a rewind** the replayed seconds are not scored again; the hit itself is counted once.
+
+**The suggestion** (advice only, nothing reads it): every 5 s of game time the suggested level climbs at a pace set by the rating (0.75 levels a minute at 0, 3 at 50 as today, 6.5 at 90). Under pressure of 70 or more it holds, for a breather. While confidence is under 30 % it keeps today's pace.
+
+### The AI monitor (`js/monitor.js`)
+
+`?ai=1`, or the `` ` `` key during play, shows a panel at the top right: level of play, rating, confidence, pressure, reaction, attacks got through, the six parts as bars, the level now and suggested, the trend, the time to the next decision and the last notes. The console has `MC.skill()` (the same numbers) and `MC.skillSummary()` (the run's counts, for the data-collection stage). Off by default; if the observer ever threw an error it stops itself and the game carries on.
+
+### Can it tell drivers apart? (`node tools/skill-test.mjs 8 300`)
+
+The simulated drivers of `tools/human.mjs`, 8 seeds, 5 minutes at most, median over seeds:
+
+| Driver | Rating 1:00 | 2:00 | 3:00 | 5:00 | Reaction | Planning | Hazard | Suggested level at the end (game's level) |
+|---|---|---|---|---|---|---|---|---|
+| Novice | 50 | 49 | 46 | (run over) | 0 (746 ms) | 32 | 55 | 6 (8) |
+| Average | 62 | 65 | 65 | 69 | 47 (463 ms) | 55 | 66 | 17 (14) |
+| Skilled | 65 | 71 | 71 | 71 | 60 (413 ms) | 61 | 71 | 20 (14) |
+| Expert | 67 | 72 | 76 | 77 | 72 (342 ms) | 77 | 72 | 20 (14) |
+
+The look-ahead bot of `tools/bot.mjs` (reacts at once, never slips) rates 87–90. The ratings rise with skill at every point from the first minute. Known limits: the simulated drivers all use the nitro the same way and never fidget, so nitro and stability cannot separate them; they do not learn, so learning should read 50 and reads 55–67 (the difficulty model is not calibrated yet); the weights, the difficulty per attack and the pace table are first guesses to calibrate against real players. Simulated reaction times are not human ones either: the simulated drivers often wait when the road gives them time.
+
+`tools/human.mjs` gained one optional hook (`opt.observe(tl, T)`, called every step) for this; its runs are unchanged.
+
 ## Revision 50: a balance pass, slower nitro, cyber particles
 
 You said the nitro charged too fast, that the game was too easy and a run could go on for ever, and asked for sci-fi, cyber-style particles.
