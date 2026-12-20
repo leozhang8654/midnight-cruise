@@ -336,7 +336,7 @@ body.touch .ov-keys { display: none; }
 /* ── the results screen ── */
 #over { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: max(12px, 2.2vh) 14px calc(max(12px, 2.2vh) + var(--safe-b)); overflow-x: hidden; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; text-align: left;
   background: radial-gradient(ellipse 90% 80% at 50% 42%, rgba(12, 3, 26, .62), rgba(5, 2, 15, .9)); }
-.rs-card { position: relative; width: min(1060px, 100%); display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); grid-template-areas: "head head" "score rows" "stats stats" "btns btns" "keys keys";
+.rs-card { position: relative; width: min(1060px, 100%); display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); grid-template-areas: "head head" "score rows" "stats stats" "ask ask" "btns btns" "keys keys";
   column-gap: clamp(16px, 3vw, 44px); row-gap: clamp(10px, 2.4vh, 24px); padding: 0 clamp(16px, 2.6vw, 34px) clamp(14px, 2.6vh, 26px); border-radius: 16px; border: 1px solid rgba(255, 63, 180, .55);
   background: linear-gradient(180deg, rgba(24, 7, 46, .95), rgba(8, 2, 18, .97)); box-shadow: 0 0 0 1px rgba(5, 2, 15, .8), 0 0 46px rgba(255, 63, 180, .3), 0 24px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .1); }
 /* the head is the cassette's label: the sunset band with its dark stripes, as on the tape in the settings */
@@ -390,7 +390,7 @@ body.touch .ov-keys { display: none; }
 .rs-card .ov-keys { grid-area: keys; margin: 0; text-align: center; }
 @media (max-width: 640px) {       /* a phone held upright: one column, everything drawn a little closer so it fits without scrolling */
   #over { padding: 10px 10px calc(10px + var(--safe-b)); }
-  .rs-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "score" "rows" "stats" "btns" "keys"; row-gap: 10px; padding: 0 14px 12px; }
+  .rs-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "score" "rows" "stats" "ask" "btns" "keys"; row-gap: 10px; padding: 0 14px 12px; }
   .rs-head { margin: 0 -14px; padding: 10px 14px 9px; grid-template-columns: 1fr; grid-template-areas: "tag" "title" "sub"; row-gap: 2px; }
   #over h2 { font-size: clamp(30px, 10vw, 44px); } .rs-sub { text-align: left; margin: 4px 0 0; white-space: normal; font-size: 16px; } .rs-head .ov-tag { font-size: 16px; }
   .rs-score { justify-content: start; column-gap: 12px; } .rs-grade { width: clamp(70px, 20vw, 96px); } .rs-grade b { font-size: clamp(42px, 12vw, 58px); }
@@ -401,7 +401,7 @@ body.touch .ov-keys { display: none; }
 }
 @media (max-height: 520px) and (min-width: 641px) {       /* a phone on its side: the head on one line, the six numbers under the total, the buttons under those */
   #over { padding: 6px 12px calc(6px + var(--safe-b)); }
-  .rs-card { grid-template-areas: "head head" "score rows" "stats rows" "btns rows"; row-gap: 6px; padding-bottom: 8px; align-items: center; }
+  .rs-card { grid-template-areas: "head head" "score rows" "stats rows" "ask rows" "btns rows"; row-gap: 6px; padding-bottom: 8px; align-items: center; }
   .rs-head { grid-template-columns: auto auto 1fr; grid-template-areas: "title tag sub"; align-items: center; padding-top: 6px; padding-bottom: 7px; } .rs-head .ov-tag { align-self: center; font-size: 15px; } .rs-sub { margin: 0; font-size: 15px; }
   #over h2 { font-size: 27px; } .rs-grade { width: 72px; } .rs-grade b { font-size: 44px; } #ov-score { font-size: 34px; }
   .rs-rows li { padding: 2px 0; }
@@ -415,3 +415,25 @@ body.touch .ov-keys { display: none; }
   #energy { top: 160px; left: 12px; } #chain { top: 160px; right: 14px; }
   #gpops { top: 332px; } .ch-hit { letter-spacing: .04em; }
 }
+
+/* the difficulty question on the results screen (js/telemetry.js), and DATA in the settings */
+.rs-ask { grid-area: ask; display: grid; justify-items: center; gap: 6px; text-align: center; }
+.rs-ask[hidden], .rs-ask [hidden] { display: none; }
+.ask-q { display: grid; justify-items: center; gap: 6px; }
+.ask-cap { margin: 0; font-size: 12px; letter-spacing: .3em; color: var(--cyan); }
+.ask-cap small { font-size: 10px; letter-spacing: .2em; color: #9f93c6; }
+.ask-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ask-b { min-height: 40px; padding: 0 .9em; display: inline-flex; align-items: center; gap: .5em; border-radius: 6px; border: 1px solid rgba(244, 238, 255, .28);
+  background: rgba(10, 4, 22, .55); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: .12em; cursor: pointer; }
+.ask-b:hover { border-color: var(--cyan); color: #fff; box-shadow: 0 0 10px rgba(62, 244, 255, .35); }
+.ask-b:active { transform: translateY(1px); background: rgba(62, 244, 255, .12); }
+.ask-b kbd { font-size: 11px; opacity: .6; }
+.ask-thanks { margin: 0; font-size: 12px; letter-spacing: .25em; color: var(--acid); }
+.ask-note { margin: 0; font-size: 11px; line-height: 1.4; color: #9f93c6; }
+.ask-note a { color: var(--cyan); }
+.data { display: grid; gap: 4px; }
+.data-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#share[aria-pressed="true"] .auto-led { background: var(--acid); box-shadow: 0 0 7px var(--acid); }
+#forget:disabled { opacity: .45; cursor: default; }
+@media (max-width: 640px) { .ask-b { min-height: 38px; padding: 0 .6em; font-size: 11px; letter-spacing: .06em; } .ask-b kbd { display: none; } }
+@media (max-height: 520px) and (min-width: 641px) { .ask-b { min-height: 34px; font-size: 11px; } .ask-note { display: none; } }

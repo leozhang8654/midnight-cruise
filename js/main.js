@@ -8,6 +8,7 @@ import { Post } from './post.js';
 import { frameState, FRAME } from './director.js';
 import { UI } from './ui.js';
 import { AudioEngine } from './audio/engine.js';
+import { Telemetry } from './telemetry.js';
 
 const Q = new URLSearchParams(location.search);
 // framing tuning hook: ?frame.vWide=58&frame.carKWide=6 … overrides FRAME (js/director.js)
@@ -85,6 +86,10 @@ if (Q.get('script') === 'canonical') tl.load(CANONICAL);
 else if (Q.get('events')) { try { tl.load(JSON.parse(Q.get('events'))); } catch (e) { console.warn(e); } }
 
 const ui = new UI(app);
+// run statistics for tuning the difficulty (js/telemetry.js): read-only, and switched off in tools / captures
+const telemetry = Q.has('capture') || Q.has('events') || Q.get('script') ? null : new Telemetry(app, { mobile, Q });
+if (telemetry) telemetry.mount();
+let telErr = false;
 for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, () => audio.resume(), { capture: true, passive: true });
 
 // ── sizing & adaptive quality ─────────────────────────────────────────────
@@ -155,6 +160,7 @@ function frame(p) {
   if (!frozen) ui.pump();
   const T = now();
   if (!frozen) { ui.announce(T); ui.tally(T); }
+  if (!frozen && telemetry && !telErr) { try { telemetry.sample(tl, T, dt); } catch (e) { telErr = true; console.warn('telemetry stopped', e); } }   // (it must never take the game down)
   let s;
   if (Q.has('perf')) {
     const a = performance.now(); s = render(T);
@@ -180,4 +186,5 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
+  telemetry,
 };

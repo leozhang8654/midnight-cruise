@@ -1,0 +1,20 @@
+# Cloudflare Worker that receives Midnight Cruise run statistics. See server/README.md.
+name = "mc-stats"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Delete runs older than a year, every day at 03:00 UTC
+[triggers]
+crons = ["0 3 * * *"]
+
+[vars]
+# the pages the game runs on (comma-separated); requests from anywhere else are refused
+ALLOWED_ORIGINS = "https://leozhang8654.github.io,https://html-classic.itch.zone,https://html.itch.zone"
+KEEP_DAYS = "365"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mc-stats"
+database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+
+# EXPORT_TOKEN (for GET /v1/export) is a secret:  npx wrangler secret put EXPORT_TOKEN

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Midnight Cruise — run statistics and privacy</title>
+  <style>
+    body { margin: 0; background: #05020f; color: #e9e2ff; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 24px; letter-spacing: .04em; color: #3ef4ff; } h2 { font-size: 18px; margin-top: 2em; color: #ff3fb4; }
+    a { color: #3ef4ff; } li { margin: .3em 0; } .zh { border-top: 1px solid #2c2348; margin-top: 3em; padding-top: 1em; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Midnight Cruise — run statistics</h1>
+  <p>To tune the difficulty, the game sends a short summary of each run you play. It is on by default. You can switch it off at any time in <b>SETTINGS → DATA → SHARE RUN STATS</b>.</p>
+  <h2>What is sent, once per run</h2>
+  <ul>
+    <li>A random id made by your browser (not linked to your name, account or email), and a run id.</li>
+    <li>The game version; whether you played on desktop, phone or tablet, with keyboard, mouse or touch; the frame rate.</li>
+    <li>The run itself: starting and final threat level, how long it lasted, the score, how it ended, rewinds used, lane changes, close calls, nitro use, and similar counts.</li>
+    <li>If you answer it, the question after a run: how the difficulty felt, and what you want next time.</li>
+  </ul>
+  <h2>What is not collected</h2>
+  <ul>
+    <li>No name, email or account. No IP address is stored. No clock time (only the date the server receives it). No keys or taps outside the game, and no recording of your input.</li>
+    <li>No browser fingerprint: no user agent, screen size, language or time zone.</li>
+  </ul>
+  <h2>Where it goes and for how long</h2>
+  <p>To a small database run by the game's developer on Cloudflare. It is used only to improve the game's difficulty, never sold or shared. Runs are deleted after 12 months.</p>
+  <h2>Switching off and deleting</h2>
+  <p><b>SHARE RUN STATS</b> off: nothing more is sent, and your browser forgets its random id. <b>DELETE MY DATA</b>: everything sent from this browser is deleted from the server. Clearing the site's data in your browser also forgets the id (but does not delete what was already sent). A browser that sends “Do Not Track” or “Global Privacy Control” starts with sharing off.</p>
+  <p>Questions: open an issue at <a href="https://github.com/leozhang8654/midnight-cruise/issues">github.com/leozhang8654/midnight-cruise</a>.</p>
+
+  <section class="zh" lang="zh-CN">
+    <h1>Midnight Cruise — 游戏数据说明</h1>
+    <p>为了调整难度，游戏会在每局结束后上传一份简短的统计摘要。默认开启，你可以随时在<b>设置 → DATA → SHARE RUN STATS</b>里关闭。</p>
+    <h2>每局上传的内容</h2>
+    <ul>
+      <li>浏览器生成的随机编号（与姓名、账号、邮箱无关）和本局编号。</li>
+      <li>游戏版本；电脑、手机还是平板，键盘、鼠标还是触屏；画面帧率。</li>
+      <li>本局情况：起始和最终威胁等级、时长、得分、结束方式、倒带次数、换道、擦车、氮气使用等计数。</li>
+      <li>如果你回答了赛后问题：难度感受，以及下一局的偏好。</li>
+    </ul>
+    <h2>不收集的内容</h2>
+    <ul>
+      <li>不收集姓名、邮箱、账号；不保存 IP 地址；不记录具体时间（只有服务器收到数据的日期）；不记录游戏以外的按键或点击，也不录制你的操作。</li>
+      <li>不收集浏览器特征：不记录 User-Agent、屏幕尺寸、语言、时区。</li>
+    </ul>
+    <h2>存在哪里、保存多久</h2>
+    <p>存在开发者在 Cloudflare 上的一个小型数据库里，只用于改进游戏难度，不出售也不分享。数据保存 12 个月后删除。</p>
+    <h2>关闭与删除</h2>
+    <p>关闭 <b>SHARE RUN STATS</b>：不再上传，浏览器同时忘掉随机编号。<b>DELETE MY DATA</b>：删除服务器上这个浏览器上传过的全部数据。浏览器开启了“请勿追踪”或“全球隐私控制”时，默认关闭上传。</p>
+  </section>
+</main>
+</body>
+</html>
