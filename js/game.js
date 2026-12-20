@@ -263,7 +263,7 @@ function genRow(g) {
   const G = GAME, gear = g.gear, p = g.path, i = g.genI++; let u = g.genU;
   const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];   // closing speed at cruise; room for the stagger of this row and the next
   const kf = clamp((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);   // how far through the gears we are, 0..1
-  const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g))));   // (closer as the level rises)
+  const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g))) - Math.min(G.otDensMax ?? 0, (G.otDens ?? 0) * Math.max(0, lvOf(g) - (G.otLv ?? 1e9))));   // (closer as the level rises)
   const side = () => (rnd(g) < 0.5 ? -1 : 1);
   if (g.gapWant > 0 && i >= 3) {         // the police have asked for room: the traffic is held back for a set piece. Cells are strung across the gap.
     const D = g.gapWant, n = Math.max(2, Math.round(D * w / 34)); g.gapWant = 0;
@@ -440,7 +440,7 @@ export function stepGame(g, inp, out) {
     // … and it cannot follow: a grappler run it was lining up, or had begun, is off
     if (g.polM === P_WARN) { g.polM = P_TAIL; g.ramNext = Math.max(g.ramNext, gt + 2); out.push({ k: 'outrun', who: 'pol' }); }
     else if (g.polM === P_CHARGE && g.polZ < -(POL_HL + CAR_HL)) { g.polM = P_BACK; g.polT = gt; out.push({ k: 'outrun', who: 'pol' }); }
-    if (g.lives < 2) { g.lives = 2; g.pcl = 0; out.push({ k: 'shake' }); }
+    if (g.lives < 2 && lvOf(g) < (G.healLv ?? 1e9)) { g.lives = 2; g.pcl = 0; out.push({ k: 'shake' }); }
     if (++g.nUse >= G.nitroClear) { g.nUse = 0; const to = Math.max(1, g.star - G.clearDrop); g.heat = to; g.heatGt = gt; g.wd0 = gd - G.starAt[to - 1]; out.push({ k: 'clear', n: to }); }
     else out.push({ k: 'nuse', n: g.nUse });
   }

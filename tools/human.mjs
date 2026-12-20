@@ -26,7 +26,7 @@ export function drive(seed, secs, sk, opt = {}) {
     const st = tl.stateAt(T);
     if (st.over) {
       if (firstOver === null) firstOver = st.overT - C;
-      if (st.tapes > 0) { if (!reviveAt) reviveAt = st.overT + 1.2; if (T >= reviveAt) { tl.add('revive', T); rewinds++; reviveAt = 0; pend = null; } continue; }
+      if (st.tapes > 0 && st.g.gt / GAME.lvEvery < (GAME.tapeLv ?? 1e9)) { if (!reviveAt) reviveAt = st.overT + 1.2; if (T >= reviveAt) { tl.add('revive', T); rewinds++; reviveAt = 0; pend = null; } continue; }
       final = st.overT - C; break;
     }
     if (T < st.hold) continue;

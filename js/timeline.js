@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { CINE, IGNITION, SKIP_FF, REWIND, TURBO, ENV_XFADE, THROTTLE, AUTO_ENV, ROAD, LANE_FEEL, GAME, SEED } from './cue.js';
 import { smooth, easeInOutCubic, lerp } from './util.js';
-import { freshGame, copyGame, stepGame, gameBase, P_TAIL } from './game.js';
+import { freshGame, copyGame, stepGame, gameBase, P_TAIL, lvOf } from './game.js';
 
 export const SIM_HZ = 240;
 export const DT = 1 / SIM_HZ;
@@ -294,7 +294,7 @@ export class Timeline {
         const on = e.on ? 1 : 0;
         if (cruise && st.run > 0 && !st.over && T >= st.hold && on !== st.paused) { st.paused = on; if (on) this._endNitro(T); this._gev.push({ t: T, k: 'pause', on }); }
       }
-      else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T); }
+      else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && lvOf(st.g) < (GAME.tapeLv ?? 1e9) && T - st.overT >= GAME.overLock) this._revive(st, T); }
     }
     const live = cruise && st.run > 0 && !st.over && T >= st.hold && !st.paused;
     // automatic environment change: after AUTO_ENV.time seconds or AUTO_ENV.dist road units of driving
