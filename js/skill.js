@@ -103,6 +103,7 @@ export class SkillObserver {
     R.gtMax = Math.max(R.gtMax, gt);
     if (!replay) this.drive += dt / 60;
     const lv = lvOf(g), warn = reactAt(lv) + GAME.warn;
+    R.lvNow = lv;                               // (the game's own level: it may climb at other paces than one per lvEvery)
 
     // ── the driver's moves, in order with the swipes that throw the car back a lane ──
     const seq = inputs.map((e) => ({ t: e.t, input: e })).concat(evs.filter((e) => e.k === 'swipe').map((e) => ({ t: e.t, swipe: e }))).sort((a, b) => a.t - b.t);
@@ -177,7 +178,7 @@ export class SkillObserver {
   // an attack was announced: if it is aimed at the lane we are in, time how long the driver takes to get out
   _attack(R, kind, lanes, t, w, lane) {
     if (t <= R.replayTo) return;
-    const a = { kind, lanes, t, w, diff: D_ATTACK[kind] + LV_D * lvAtT(R, t), done: 0 };
+    const a = { kind, lanes, t, w, diff: D_ATTACK[kind] + LV_D * (R.lvNow ?? R.lv0), done: 0 };
     R.attacks.push(a);
     if (lanes.includes(lane)) R.probes.push({ t, w, lanes, done: 0 });
   }
@@ -281,7 +282,7 @@ export class SkillObserver {
     const confidence = +(1 - Math.exp(-obs / 30)).toFixed(2);
     // (while the evidence is thin the rating is pulled towards the middle, so a lucky or unlucky first half-minute does not swing it)
     const rating = sw > 0.3 ? Math.round(50 + (sum / sw - 50) * Math.min(1, confidence / 0.6)) : null;
-    const lv = R ? lvAtT(R, R.gtMax) : 0, sug = R ? R.sug : 0;
+    const lv = R ? R.lvNow ?? R.lv0 : 0, sug = R ? R.sug : 0;
     return {
       rating, confidence, pressure: R ? Math.round(R.pressure) : 0, parts,
       reactMs: rm === null ? null : Math.round(rm * 1000), avoidRate: R && R.atks ? +(R.avoided / R.atks).toFixed(3) : null,
@@ -292,7 +293,6 @@ export class SkillObserver {
   }
 }
 
-const lvAtT = (R, t) => R.lv0 + Math.max(0, t) / GAME.lvEvery;      // (as lvOf: the run's level at game time t)
 
 // how crowded the next two seconds of road are: the share of (lane, time) cells that are blocked, police included
 function density(g, vel) {
