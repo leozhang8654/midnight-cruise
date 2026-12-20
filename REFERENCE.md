@@ -193,6 +193,10 @@ Every frame is a pure function of scene time, the seed, the viewport and the eve
 - `MC.state(T)` returns the full frame description.
 - `MC.events()` returns the recorded live timeline.
 
+## Skill observer and AI monitor (development only)
+
+`js/skill.js` watches every run and estimates the driver's skill (six parts: hazard handling, route planning, reaction, stability, nitro, learning), the pressure they are under and the level that would suit them. It only reads the timeline and never changes the game. `?ai=1` or the `` ` `` key shows the AI monitor panel; in the console, `MC.skill()` gives the estimate and `MC.skillSummary()` the run's counts. How it works: REPORT.md, Revision 51.
+
 ## Tools (development only)
 
 These scripts are for checking a working copy before pushing. The browser tests drive a copy served by `python3 tools/serve.py`.
@@ -219,6 +223,10 @@ node tools/game-test.mjs         # game simulation unit tests: determinism, cras
 
 ```bash
 node tools/game-ui.mjs           # browser test of the game flow: run opening, no brake, results screen, rewind, home, pause menu, busted, nitro stock, energy counter, smash chain, phone layouts
+```
+
+```bash
+node tools/skill-test.mjs 8 300  # the skill observer (js/skill.js) on the simulated drivers: does its rating rise with skill? (add --log for one run's notes)
 ```
 
 ```bash

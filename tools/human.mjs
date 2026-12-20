@@ -3,6 +3,7 @@
 // after deciding, and now and then is late by a good deal more (a lapse). It fires the nitro when it has lost a life (to get it
 // back) or when the stock is full, and spends its spare tapes when the run ends.
 //   node tools/human.mjs ['{"nitroCells":110}'] [seeds=10] [secs=600] [skills=average,skilled,expert] [lv=0]
+// opt.observe(tl, T) is called at every step, after the state there is known (it must only read).
 // Prints, per skill: when the first run-ending hit comes, when the run is finally over (tapes spent), and what did it.
 import { Timeline } from '../js/timeline.js';
 import { GAME } from '../js/cue.js';
@@ -24,6 +25,7 @@ export function drive(seed, secs, sk, opt = {}) {
   let pend = null, last = 0, fireAt = 0, firstOver = null, final = null, rewinds = 0, reviveAt = 0;
   for (let T = C + 0.05; T < end; T += FS_STEP) {
     const st = tl.stateAt(T);
+    opt.observe?.(tl, T);                       // (an onlooker, e.g. the skill observer in tools/skill-test.mjs)
     if (st.over) {
       if (firstOver === null) firstOver = st.overT - C;
       if (st.tapes > 0) { if (!reviveAt) reviveAt = st.overT + 1.2; if (T >= reviveAt) { tl.add('revive', T); rewinds++; reviveAt = 0; pend = null; } continue; }
