@@ -39,6 +39,9 @@ export class Monitor {
     row('建议难度', `LV ${s.suggestLv}  (${s.pace}/分钟)`);
     row('调整趋势', s.holding ? '‖ 暂停升级' : s.trend > 0 ? '↑ 逐渐提高' : s.trend < 0 ? '↓ 放慢' : '= 维持');
     row('下次评估', s.nextDecide === null ? '—' : `${s.nextDecide.toFixed(1)} s`);
+    L.push('──────────────────────────────');
+    const Y = s.style, n = (v) => (v === null ? '—' : v);
+    L.push(`打法  吃能量 ${n(Y.cellsPerMin)}/分  擦车 ${n(Y.nearsPerMin)}/分`, `      氮气撞车 ${n(Y.smashesPerBurst)} 辆/次`);
     L.push('──────────────────────────────', '最近记录');
     for (const l of s.log.slice(-4)) L.push(` ${String(l.t).padStart(5)}s ${l.msg}`);
     this.el.textContent = L.join('\n');

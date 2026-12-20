@@ -195,7 +195,7 @@ Every frame is a pure function of scene time, the seed, the viewport and the eve
 
 ## Skill observer and AI monitor (development only)
 
-`js/skill.js` watches every run and estimates the driver's skill (six parts: hazard handling, route planning, reaction, stability, nitro, learning), the pressure they are under and the level that would suit them. It only reads the timeline and never changes the game. `?ai=1` or the `` ` `` key shows the AI monitor panel; in the console, `MC.skill()` gives the estimate and `MC.skillSummary()` the run's counts.
+`js/skill.js` watches every run and estimates the driver's skill (six parts: hazard handling, route planning, reaction, stability, nitro, learning), the pressure they are under and the level that would suit them. It only reads the timeline and never changes the game. `?ai=1` or the `` ` `` key shows the AI monitor panel; in the console, `MC.skill()` gives the estimate and `MC.skillSummary()` the run's counts. It reads what the driver goes after on purpose as play, not as slips: weaving to take energy cells or to shave past traffic, and steering into vehicles during a nitro burst. The panel shows that style (cells and close calls a minute, vehicles smashed per burst), and smashes per burst count towards the nitro part. `copy(JSON.stringify(MC.events()))` in the console copies a session's inputs, which replay exactly in Node for calibration.
 
 ## Tools (development only)
 

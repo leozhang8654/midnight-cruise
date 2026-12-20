@@ -52,6 +52,8 @@ export class SkillObserver {
     this.risky = 0; this.moves = 0;
     this.revs = 0; this.selfHits = 0; this.drive = 0;  // reversals, hits from steering into something, minutes driven
     this.nitro = { held: 0, wasted: 0, cellsAfter: 0, recov: [], outrun: 0, fired: 0 };
+    // what the driver goes after on purpose: energy cells taken, close calls, vehicles and cruisers smashed in a nitro burst
+    this.style = { cells: 0, nears: 0, smashes: 0 };
     this.outs = [];             // every hazard outcome: [seconds driven in total, 1 got through / 0 hit, difficulty, weight], for the learning trend
     this.log = [];
     this.run = null;
@@ -62,7 +64,7 @@ export class SkillObserver {
       lane: 0, gtMax: 0, replayTo: -1, lives: g.lives, passed: g.passed, cells: g.cells, nstock: g.nstock,
       probes: [], attacks: [], last: null, hitGt: -1e9, decideAt: DECIDE_EVERY, lv0: g.lv0 || 0, sug: g.lv0 || 0,
       hold: 0, pressure: 0, dens: 0, densAt: -1, onLastLifeAt: -1, drive0: this.drive, startGt: g.gt,
-      atks: 0, avoided: 0,
+      atks: 0, avoided: 0, gainGt: -1e9,
       // for summary(): this run only
       rx: [], kinds: {}, hits: {}, moves: 0, series: [], seriesAt: 0, nGot: g.charges, nFired: 0, nWasted: 0,
     };
@@ -148,6 +150,10 @@ export class SkillObserver {
           break;
         }
         case 'outrun': this.nitro.outrun++; break;
+        // (things the driver steers for on purpose: a move that earns one of these was not a slip)
+        case 'cell': R.gainGt = et; if (!replay) this.style.cells++; break;
+        case 'near': R.gainGt = et; if (!replay) this.style.nears++; break;
+        case 'smash': case 'shove': R.gainGt = et; if (!replay) this.style.smashes++; break;
       }
     }
 
@@ -195,13 +201,18 @@ export class SkillObserver {
     // reaction: the first move out of a lane under attack
     R.moves++;
     for (const p of R.probes) if (!p.done && p.lanes.includes(from) && !p.lanes.includes(to)) { p.done = 1; const rt = Math.max(0.05, t - p.t); this.react.push(rt); R.rx.push(rt); }
+    // in a nitro burst the car smashes through whatever it meets: steering there is hunting for vehicles to hit, so a lane with
+    // something in it is the lane to take. It says nothing about planning or steadiness.
+    if (st.nOn) { R.last = { from, to, t, needed: true }; return; }
     // planning: how early we left the lane we left, and whether the lane we took still had a way through
     const grid = threatGrid(g, st.vel, { horizon: 4 }), b = grid.blocked[from + 1];
     let k = 0; while (k <= grid.K && !b[k]) k++;
     const lead = k <= grid.K ? k * FS_STEP : null;
     if (lead !== null) this.lead.push(lead);
-    // reversals: a move nothing called for (the lane we left was clear as far as the forecast reaches, 4 s), then straight back
-    if (R.last && R.last.to === from && R.last.from === to && t - R.last.t < 0.7 && !R.last.needed) { this.revs++; this._note(t, '来回换道'); }
+    // reversals: a move nothing called for (the lane we left was clear as far as the forecast reaches, 4 s), then straight back,
+    // and nothing gained by it: weaving to sweep up energy cells or to shave past traffic for a close call is a skill, not a slip.
+    // (Nor does fidgeting while the police still hold us at the roadside count.)
+    if (R.last && R.last.to === from && R.last.from === to && t - R.last.t < 0.7 && !R.last.needed && R.gainGt < R.last.t && t > GAME.introT + 2) { this.revs++; this._note(t, '来回换道'); }
     R.last = { from, to, t, needed: lead !== null };
     // (risky: staying put was fine, needing no move at all, and the lane taken leaves no way through)
     if (wayThrough(grid, from, 0, 0.34) === 1 && !wayThrough(grid, to, 0, 0.34)) { this.risky++; this._note(t, '换进了没有出路的车道'); }
@@ -258,7 +269,7 @@ export class SkillObserver {
     // reaction: a driver does not always move the instant a warning shows (there may be time to spare), so the quick end of their
     // reactions shows what they can do: the fastest third of the last twenty
     const rm = quant(tail(this.react, 20), 0.33);
-    parts.reaction = this.react.length >= 3 ? Math.round(100 * lin(rm, 0.7, 0.2)) : null;
+    parts.reaction = this.react.length >= 3 ? Math.round(100 * lin(rm, 0.8, 0.3)) : null;
     // planning: many moves are made at the last comfortable moment, whoever drives, so it is read from the two ends:
     //   · how often they are out of a lane with more than a second to spare (they saw it coming)
     //   · how tight their latest moves are (the quarter made closest to the obstacle)
@@ -266,11 +277,13 @@ export class SkillObserver {
     const Ld = tail(this.lead, 60), early = Ld.filter((v) => v > 1).length / Math.max(1, Ld.length), tight = quant(Ld, 0.25);
     parts.planning = Ld.length >= 8 ? Math.round(100 * (0.5 * lin(early, 0.05, 0.3) + 0.35 * lin(tight, 0.1, 0.4) + 0.15 * (1 - lin(this.risky / Math.max(1, this.moves), 0, 0.1)))) : null;
     parts.stability = this.drive >= 0.5 ? Math.round(100 * Math.exp(-(this.revs + 2 * this.selfHits) / this.drive / 3)) : null;
-    parts.hazard = this.thetaN >= 4 ? Math.round(100 * sig((this.theta - 2) / 1.3)) : null;
+    parts.hazard = this.thetaN >= 4 ? Math.round(100 * lin(this.theta, 1.5, 3.5)) : null;
     const N = this.nitro;
     if (N.cellsAfter >= 60 || N.recov.length) {
       const waste = N.cellsAfter ? N.wasted / N.cellsAfter : 0, rec = N.recov.length ? median(N.recov) : null;
-      parts.nitro = Math.round(100 * (rec === null ? 1 - lin(waste, 0, 0.5) : 0.5 * (1 - lin(waste, 0, 0.5)) + 0.5 * lin(rec, 8, 1.5)) * 0.9 + Math.min(10, N.outrun * 2));
+      const care = rec === null ? 1 - lin(waste, 0, 0.5) : 0.5 * (1 - lin(waste, 0, 0.5)) + 0.5 * lin(rec, 8, 1.5);
+      const hunt = N.fired ? lin(this.style.smashes / N.fired, 0, 5) : null;        // … and what a burst is made to pay: vehicles smashed per burst
+      parts.nitro = Math.min(100, Math.round(100 * (hunt === null ? care : 0.65 * care + 0.35 * hunt) * 0.9 + Math.min(10, N.outrun * 2)));
     } else parts.nitro = null;
     // learning: against the ability fitted to everything so far, does the driver do better in the last minute than in the two
     // before it? (difficulty is allowed for, so a driver who stays as good as they were scores 50)
@@ -288,6 +301,8 @@ export class SkillObserver {
       reactMs: rm === null ? null : Math.round(rm * 1000), avoidRate: R && R.atks ? +(R.avoided / R.atks).toFixed(3) : null,
       lv: Math.floor(lv), suggestLv: Math.floor(sug), pace: rating === null || confidence < MIN_CONF ? 60 / GAME.lvEvery : +paceFor(rating).toFixed(2),
       trend: sug - lv > 0.5 ? 1 : sug - lv < -0.5 ? -1 : 0, holding: R ? R.hold > 0 : false, nextDecide: R ? Math.max(0, R.decideAt - R.gtMax) : null,
+      // the driver's way of playing (a minute, and per burst): not part of the rating, but it explains their moves
+      style: { cellsPerMin: this.drive > 0.2 ? Math.round(this.style.cells / this.drive) : null, nearsPerMin: this.drive > 0.2 ? +(this.style.nears / this.drive).toFixed(1) : null, smashesPerBurst: this.nitro.fired ? +(this.style.smashes / this.nitro.fired).toFixed(1) : null },
       theta: +this.theta.toFixed(2), log: this.log.slice(-8),
     };
   }
