@@ -71,6 +71,7 @@ export function drive(seed, secs, style, opt = {}) {
       nextAlgo = T + algo.every;
       const r = algo.decide({ tl, T, t: T - C0, st, g: st.g, lv: lvOf(st.g), hits: hitT });
       if (r && Number.isFinite(r.rate) && r.rate !== st.g.lvR) { tl.add('pace', T, { rate: r.rate }); paces.push([+(T - C0).toFixed(2), r.rate]); }
+      if (r && Number.isFinite(r.ease) && r.ease !== (st.g.ez || 0)) tl.add('ease', T, { e: r.ease });
     }
     if (T < st.hold) continue;
     const g = st.g, tb = tl.turboAt(T);

@@ -15,7 +15,7 @@ import { GAME } from './cue.js';
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
 export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
-export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); stage four sets its own version here
+export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); with dynamic difficulty on (js/dda.js) the run reports DDA.VER instead
 
 const MAX_QUEUE = 20, MAX_BYTES = 8000;
 const ASK_EVERY = 5, ASK_PER_DAY = 2, ASK_MIN_S = 10;
@@ -147,7 +147,7 @@ export class Telemetry {
     try { skill = window.MC && MC.skillSummary ? MC.skillSummary() : null; } catch (_) { skill = null; }
     const host = location.hostname;
     const rec = {
-      schema_ver: SCHEMA, run_id: R.id, pid: get(K.pid), pkey: get(K.pkey), game_rev: GAME_REV, build: window.__BUILD || null, dda_ver: DDA_VER, tester: this.tester ? 1 : 0,
+      schema_ver: SCHEMA, run_id: R.id, pid: get(K.pid), pkey: get(K.pkey), game_rev: GAME_REV, build: window.__BUILD || null, dda_ver: window.MC && MC.dda ? MC.dda.ver : DDA_VER, tester: this.tester ? 1 : 0,
       site: /itch\.(io|zone)$/.test(host) ? 'itch' : /github\.io$/.test(host) ? 'pages' : location.protocol === 'file:' ? 'file' : 'other',
       device: this.mobile ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'desktop', input,
       fps_avg: R.ms ? r1(R.frames * 1000 / R.ms) : null, fps_p5: R.frames ? p5 : null, render_tier: window.MC ? MC.tier : null,
@@ -156,11 +156,12 @@ export class Telemetry {
       survey_shown: R.ask ? 1 : 0, difficulty: R.difficulty, next_pref: R.next,
       stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph),
         tapes_out: g.tpN ?? null, tapes_got: g.tpGot ?? null, tapes_left: R.tapes ?? null },      // spare tapes: put on the road, picked up, unused at the end
-      metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: null,
+      metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: window.MC && MC.dda ? MC.dda.log() : null,
     };
     // keep it small: the timeline goes first if it has to
     if (JSON.stringify(rec).length > MAX_BYTES) rec.timeline = null;
     if (JSON.stringify(rec).length > MAX_BYTES) rec.metrics = null;
+    if (JSON.stringify(rec).length > MAX_BYTES) rec.dda_log = null;
     return rec;
   }
 

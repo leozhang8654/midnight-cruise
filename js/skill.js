@@ -32,10 +32,11 @@ export const WEIGHTS = { hazard: 0.30, planning: 0.25, reaction: 0.15, stability
 // How hard each kind of hazard is, on the same scale as the driver's hazard ability (theta). Each threat level adds LV_D.
 // A pass of ordinary traffic counts for little (W_PASS); a police attack for one; the bigger attacks for more.
 const D_ATTACK = { ram: 0.0, heli: 0.3, twin: 0.8, walk: 1.2, slam: 0.7, cutin: 0.2 };
-const THETA0 = 2, LV_D = 0.05, W_PASS = 0.04, D_PASS = -2.2;
+const THETA0 = 2, LV_D = 0.05, EZ_D = 0.8,        // (EZ_D: how much easier everything is on a fully eased road, js/dda.js)
+      W_PASS = 0.04, D_PASS = -2.2;
 
 // The pace the level would climb at (levels a minute) for a rating: the game today climbs 3 a minute for everyone.
-const PACE = [[0, 0.75], [30, 1.5], [50, 3], [70, 4.5], [90, 6.5], [100, 7]];
+const PACE = [[0, 0.5], [35, 1], [50, 2], [65, 3], [80, 5], [90, 6.5], [100, 7]];
 export const paceFor = (r) => { for (let i = 1; i < PACE.length; i++) if (r <= PACE[i][0]) { const [a, pa] = PACE[i - 1], [b, pb] = PACE[i]; return pa + (pb - pa) * (r - a) / (b - a); } return PACE[PACE.length - 1][1]; };
 
 export const DECIDE_EVERY = 5;      // seconds of game time between difficulty suggestions
@@ -105,7 +106,7 @@ export class SkillObserver {
     R.gtMax = Math.max(R.gtMax, gt);
     if (!replay) this.drive += dt / 60;
     const lv = lvOf(g), warn = reactAt(lv) + GAME.warn;
-    R.lvNow = lv;                               // (the game's own level: it may climb at other paces than one per lvEvery)
+    R.lvNow = lv; R.dOff = LV_D * lv - EZ_D * (g.ez || 0);     // what the level and the easing add to every difficulty now                               // (the game's own level: it may climb at other paces than one per lvEvery)
 
     // ── the driver's moves, in order with the swipes that throw the car back a lane ──
     const seq = inputs.map((e) => ({ t: e.t, input: e })).concat(evs.filter((e) => e.k === 'swipe').map((e) => ({ t: e.t, swipe: e }))).sort((a, b) => a.t - b.t);
@@ -145,7 +146,7 @@ export class SkillObserver {
           let a = null;
           for (let i = R.attacks.length - 1; i >= 0; i--) { const x = R.attacks[i]; if (!x.done && (kind ? x.kind === kind : by === 'heli' ? ['heli', 'twin', 'walk'].includes(x.kind) : x.kind === 'cutin')) { a = x; break; } }
           if (a) this._resolve(R, a, false, et, `${a.kind} 失败`);
-          else this._outcome(false, D_PASS + LV_D * lv, 1);
+          else this._outcome(false, D_PASS + R.dOff, 1);
           for (const p of R.probes) if (!p.done) { p.done = 1; this.react.push(p.w + 0.3); R.rx.push(p.w + 0.3); }
           this._note(et, `被击中 (${by})，LV ${Math.floor(lv)}`);
           break;
@@ -167,7 +168,7 @@ export class SkillObserver {
     R.probes = R.probes.filter((p) => !p.done);
 
     // ── traffic got past (counted lightly; a hit by traffic was counted above) ──
-    if (!replay && g.passed > R.passed) for (let k = g.passed - R.passed; k > 0; k--) this._outcome(true, D_PASS + LV_D * lv, W_PASS);
+    if (!replay && g.passed > R.passed) for (let k = g.passed - R.passed; k > 0; k--) this._outcome(true, D_PASS + R.dOff, W_PASS);
     R.passed = Math.max(R.passed, g.passed);
 
     // ── nitro ──
@@ -185,7 +186,7 @@ export class SkillObserver {
   // an attack was announced: if it is aimed at the lane we are in, time how long the driver takes to get out
   _attack(R, kind, lanes, t, w, lane) {
     if (t <= R.replayTo) return;
-    const a = { kind, lanes, t, w, diff: D_ATTACK[kind] + LV_D * (R.lvNow ?? R.lv0), done: 0 };
+    const a = { kind, lanes, t, w, diff: D_ATTACK[kind] + (R.dOff ?? LV_D * R.lv0), done: 0 };
     R.attacks.push(a);
     if (lanes.includes(lane)) R.probes.push({ t, w, lanes, done: 0 });
   }
@@ -311,6 +312,7 @@ export class SkillObserver {
       trend: sug - lv > 0.5 ? 1 : sug - lv < -0.5 ? -1 : 0, holding: R ? R.hold > 0 : false, nextDecide: R ? Math.max(0, R.decideAt - R.gtMax) : null,
       // the driver's way of playing (a minute, and per burst): not part of the rating, but it explains their moves
       style: { cellsPerMin: this.drive > 0.2 ? Math.round(this.style.cells / this.drive) : null, nearsPerMin: this.drive > 0.2 ? +(this.style.nears / this.drive).toFixed(1) : null, smashesPerBurst: this.nitro.fired ? +(this.style.smashes / this.nitro.fired).toFixed(1) : null },
+      hitAges: R ? R.hitTimes.filter((t) => R.gtMax - t < 120).map((t) => +(R.gtMax - t).toFixed(1)) : [],     // seconds since each hit of the last two minutes
       theta: +this.theta.toFixed(2), log: this.log.slice(-8),
     };
   }
