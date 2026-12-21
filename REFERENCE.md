@@ -199,6 +199,15 @@ Every frame is a pure function of scene time, the seed, the viewport and the eve
 
 `js/skill.js` watches every run and estimates the driver's skill (six parts: hazard handling, route planning, reaction, stability, nitro, learning), the pressure they are under and the level that would suit them. It only reads the timeline and never changes the game. `?ai=1` or the `` ` `` key shows the AI monitor panel; in the console, `MC.skill()` gives the estimate and `MC.skillSummary()` the run's counts. It reads what the driver goes after on purpose as play, not as slips: weaving to take energy cells or to shave past traffic, and steering into vehicles during a nitro burst. The panel shows that style (cells and close calls a minute, vehicles smashed per burst), and smashes per burst count towards the nitro part. `copy(JSON.stringify(MC.events()))` in the console copies a session's inputs, which replay exactly in Node for calibration.
 
+## Dynamic difficulty (trial: only with `?dda=1`)
+
+Without `?dda=1` nothing here runs and the game is the fixed-difficulty game. With it, `js/dda.js` reads the skill observer every 5 s and writes two timeline events, so a run still replays exactly:
+
+- `pace` — how fast the level climbs (×0 … ×4 of one level per 20 s; the level itself never comes down). Strong drivers climb faster, weak ones slower.
+- `ease` — 0 … 1, how far the road is relaxed (`EASE` in `js/game.js`): wider gaps between traffic rows, more warning before each police attack, longer between attacks and between cut-ins, a longer rest after a hit, slower heat, and a nitro charge that takes fewer cells. At 0 the game is unchanged. A warning already on screen is never shortened.
+
+Rules of the controller: the first 30 s of a player's very first run and the first 15 s of later runs are left alone; a hit counts for about 40 s and a string of them brakes the climb and eases the road at once; pressure comes back slowly, one step at a time, so the difficulty does not see-saw; a rewind does not count a mistake twice. The AI monitor shows what it is doing (`MC.dda.state()`, `MC.dda.log()`), and the run statistics carry `dda_ver` and the list of changes. `node tools/sim/bench.mjs --algos fixed,dda` compares it with the fixed game over the simulated players.
+
 ## Tools (development only)
 
 These scripts are for checking a working copy before pushing. The browser tests drive a copy served by `python3 tools/serve.py`.

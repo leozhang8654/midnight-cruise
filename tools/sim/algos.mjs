@@ -1,10 +1,11 @@
 // Difficulty algorithms for the test bench. An algorithm is { name, note, create({ seed, lv0 }) → run } where a run is
-//   { every: seconds between decisions, sample?(tl, T) (called every step, to watch), decide(o) → { rate } | null, result?() }
+//   { every: seconds between decisions, sample?(tl, T) (called every step, to watch), decide(o) → { rate?, ease? } | null, result?() }
 // and o = { tl, T, t (seconds into the run), st, g, lv (the level now), hits (times of the hits so far) }.
 // It steers the game only through the timeline's 'pace' event: the threat level climbs at rate × the usual pace from then on
 // (0 holds it; it never comes down). A run of the bench calls decide every `every` seconds of scene time.
 import { SkillObserver } from '../../js/skill.js';
 import { GAME } from '../../js/cue.js';
+import { Dda } from '../../js/dda.js';
 
 export const ALGOS = {
   // the game as it is: one level every 20 seconds, whoever drives
@@ -37,6 +38,19 @@ export const ALGOS = {
           if (t >= 60 && r60 === null) r60 = s.rating;
           return { rate: s.holding ? 0 : +(s.pace / (60 / GAME.lvEvery)).toFixed(2) };
         },
+        result: () => { const s = ob.snapshot(); return { rating60: r60, rating: s.rating, confidence: s.confidence }; },
+      };
+    },
+  },
+  // the game's own controller (js/dda.js), exactly as it runs in the browser with ?dda=1
+  dda: {
+    note: '游戏里的动态难度（js/dda.js，?dda=1）',
+    create: () => {
+      const ob = new SkillObserver(), dda = new Dda(ob); let r60 = null;
+      return {
+        every: 1,
+        sample: (tl, T) => ob.sample(tl, T),
+        decide: ({ t, g }) => { if (t >= 60 && r60 === null) r60 = ob.snapshot().rating; return dda.decide(g.gt); },
         result: () => { const s = ob.snapshot(); return { rating60: r60, rating: s.rating, confidence: s.confidence }; },
       };
     },

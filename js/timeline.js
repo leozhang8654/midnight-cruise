@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { CINE, IGNITION, SKIP_FF, REWIND, TURBO, ENV_XFADE, THROTTLE, AUTO_ENV, ROAD, LANE_FEEL, GAME, SEED } from './cue.js';
 import { smooth, easeInOutCubic, lerp } from './util.js';
-import { freshGame, copyGame, stepGame, gameBase, setPace, P_TAIL } from './game.js';
+import { freshGame, copyGame, stepGame, gameBase, setPace, setEase, P_TAIL } from './game.js';
 
 export const SIM_HZ = 240;
 export const DT = 1 / SIM_HZ;
@@ -301,6 +301,11 @@ export class Timeline {
         // a difficulty algorithm: the threat level climbs at `rate` × the usual pace from here on (0 holds it; it never comes down).
         // Attacks already warned of keep the timing they were warned with. A rewind restores the pace with the rest of the game.
         if (cruise && st.run > 0 && !st.over) { setPace(st.g, e.rate); this._gev.push({ t: T, k: 'pace', r: st.g.lvR }); }
+      }
+      else if (e.type === 'ease') {
+        // … and how much the road is eased for this driver (0 … 1, see EASE in js/game.js). It only shapes what is still to come:
+        // traffic not laid out yet, attacks not announced yet. A rewind restores it with the rest of the game.
+        if (cruise && st.run > 0 && !st.over) { setEase(st.g, e.e); this._gev.push({ t: T, k: 'ease', e: st.g.ez }); }
       }
       else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T); }
     }

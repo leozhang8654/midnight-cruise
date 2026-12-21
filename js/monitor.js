@@ -25,7 +25,7 @@ export class Monitor {
     this.at = now;
     const s = this.ob.snapshot(), P = s.parts, L = [];
     const row = (k, v) => L.push(`${pad(k, 12)}${v}`);
-    L.push('MIDNIGHT CRUISE  AI MONITOR', '只观察 · 不改变游戏', '──────────────────────────────');
+    L.push('MIDNIGHT CRUISE  AI MONITOR', this.dda ? '动态难度开启 · 正在调整游戏' : '只观察 · 不改变游戏', '──────────────────────────────');
     row('玩家水平', tier(s.rating));
     row('综合评分', s.rating === null ? '—' : `${s.rating} / 100`);
     row('判断可信度', `${Math.round(s.confidence * 100)}%`);
@@ -37,6 +37,13 @@ export class Monitor {
     L.push('──────────────────────────────');
     row('当前难度', `LV ${s.lv}`);
     row('建议难度', `LV ${s.suggestLv}  (${s.pace}/分钟)`);
+    if (this.dda) {
+      // dynamic difficulty is on: what it has actually set
+      const d = this.dda;
+      row('动态难度', '开启 (?dda=1)');
+      row('升级速度', `×${d.rate.toFixed(2)}${d.brake ? '  (连续被撞，减半)' : ''}`);
+      row('道路放松', `${Math.round(d.ease * 100)}%`);
+    } else row('动态难度', '关闭 (只观察)');
     row('调整趋势', s.holding ? '‖ 暂停升级' : s.trend > 0 ? '↑ 逐渐提高' : s.trend < 0 ? '↓ 放慢' : '= 维持');
     row('下次评估', s.nextDecide === null ? '—' : `${s.nextDecide.toFixed(1)} s`);
     L.push('──────────────────────────────');

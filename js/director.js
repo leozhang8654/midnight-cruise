@@ -279,7 +279,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     // (for the punch of the number), `bank`: the chain just ended. Shown from the first smash.
     chain: lg.chain && !sim.over ? { n: lg.chain, pts: Math.round(lg.chainPts), left: sat(1 - (lg.gt - lg.chainT) / G.chainWin), tier: chainTier(lg.chain) } : null, hit, bank,
     // the nitro's charge: how far the next one is (0..1), how many cells that still takes, whether the stock is full or a burst is burning
-    cellAge, charge: lg.nstock >= G.nitroMax ? 1 : lg.nch, toGo: Math.max(1, Math.ceil((1 - lg.nch) * nitroNeed(lvOf(lg)) - 1e-6)), full: lg.nstock >= G.nitroMax ? 1 : 0, burning: sim.nOn ? 1 : 0,
+    cellAge, charge: lg.nstock >= G.nitroMax ? 1 : lg.nch, toGo: Math.max(1, Math.ceil((1 - lg.nch) * nitroNeed(lvOf(lg), lg.ez || 0) - 1e-6)), full: lg.nstock >= G.nitroMax ? 1 : 0, burning: sim.nOn ? 1 : 0,
     stats: { dist: lg.gd, time: lg.gt, vmax: lg.vmax, best: lg.best, near: lg.near, smash: lg.smash, star: lg.starMax, level: lg.lvN, lv0: lg.lv0, dodges: lg.dodges, passed: lg.passed,
       cells: lg.cells, charges: lg.charges, bursts: lg.bursts, chain: lg.chainBest, takedown: lg.takedown,
       pts: { dist: lg.pD, pass: lg.pP, near: lg.pN, smash: lg.pS, dodge: lg.pG, cells: lg.pC, draft: lg.pF } },

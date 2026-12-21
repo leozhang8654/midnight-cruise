@@ -513,3 +513,34 @@ let crashT;
   const ev = [...base.ev, { type: 'pace', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
   ok('a pace event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
 }
+// ── the easing of the road (a difficulty algorithm's 'ease' event) and the controller that sets it (js/dda.js) ──
+{
+  const { lvOf, EASE, nitroNeed } = await import('../js/game.js');
+  const { Dda, DDA } = await import('../js/dda.js');
+  const base = play(4242, 80, { nitro: true }), at = (ev, T) => { const t = new Timeline(); t.load(ev); return t.stateAt(T); };
+  const T1 = C + 20, T2 = C + 70;
+  ok('an ease of 0 changes nothing', sig(at([...base.ev, { type: 'ease', t: T1, e: 0 }], T2)) === sig(at(base.ev, T2)));
+  const e1 = at([...base.ev, { type: 'ease', t: T1, e: 5 }], T2);
+  ok('an ease is kept within 0 … 1 and leaves the level alone', e1.g.ez === 1 && Math.abs(lvOf(e1.g) - e1.g.gt / GAME.lvEvery) < 1e-9);
+  ok('eased, a nitro charge takes fewer cells', nitroNeed(5, 1) < nitroNeed(5, 0) && nitroNeed(5, 0) === nitroNeed(5));
+  const ev = [...base.ev, { type: 'ease', t: T1, e: 0.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
+  ok('an ease event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
+  // eased or hurried, the road still always leaves a way through: the look-ahead bot is never hit, with both changing under it
+  let clean = 0; const N = 4;
+  for (let k = 0; k < N; k++) {
+    const extra = [{ type: 'ease', t: 20, e: 1 }, { type: 'pace', t: 20, rate: 3 }, { type: 'ease', t: 80, e: 0.25 }, { type: 'pace', t: 100, rate: 0.5 }, { type: 'ease', t: 130, e: 0.75 }];
+    const r = play(1000 + k * 7919, 180, { extra, tSwitch: 0.34 }); if (!r.stats.over && !r.stats.stumbles) clean++;
+  }
+  ok('with the pace and the ease changing during a run the bot is still never hit', clean === N, `${clean}/${N} runs clean`);
+  // the controller, fed a made-up observer
+  const snap = { rating: 85, confidence: 1, hitAges: [], lv: 3 }, d = new Dda({ snapshot: () => snap });
+  ok('the controller leaves the first seconds of a run alone', d.decide(5) === null && d.decide(DDA.QUIET - 1) === null);
+  const up = d.decide(DDA.QUIET + 5);
+  ok('a strong driver gets a faster climb and no easing', up && up.rate > 1 && up.ease === undefined, JSON.stringify(up));
+  snap.hitAges = [1, 3, 6]; const hurt = d.decide(DDA.QUIET + 10);
+  ok('after a string of hits the climb is braked and the road eased, at once', hurt && hurt.rate < up.rate && hurt.ease > 0, JSON.stringify(hurt));
+  snap.hitAges = []; const soon = d.decide(DDA.QUIET + 15);
+  ok('the pressure does not come straight back when the hits stop', soon === null || (soon.rate === undefined && (soon.ease === undefined || soon.ease >= hurt.ease - DDA.STEP)), JSON.stringify(soon));
+  const first = new Dda({ snapshot: () => snap }, { firstRun: true });
+  ok("a player's very first run is left alone for its first 30 s", first.decide(DDA.QUIET + 5) === null && first.decide(DDA.QUIET_FIRST - 1) === null);
+}
