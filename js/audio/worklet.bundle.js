@@ -282,8 +282,18 @@
     icOutrun: 2.6,
     flingV: 6.5,
     flingReach: 0.45,
-    tapesStart: 3,
-    // spare tapes: every run starts with three and gets no more; a tape rewinds the crash
+    // Spare tapes (a tape rewinds the crash): a run starts with tapesStart of them and at most tapesMax are carried. More are found on
+    // the road, one at a time: the first after tapeFirst seconds of driving, the next tapeGap seconds after that one is taken, and each
+    // one after that takes tapeGrow times as long as the one before (at most tapeGapMax). The wait does not run while the rack is full.
+    // A tape driven past comes round again after tapeMiss seconds; one the traffic leaves no room for, after tapeRetry.
+    tapesStart: 1,
+    tapesMax: 3,
+    tapeFirst: 30,
+    tapeGap: 60,
+    tapeGrow: 1.6,
+    tapeGapMax: 480,
+    tapeMiss: 20,
+    tapeRetry: 4,
     overLock: 0.7,
     rewindSec: 3,
     reviveHold: 1.3,
@@ -1018,7 +1028,18 @@
       draftEv: -1e9,
       goEv: 0,
       blkEv: -1e9,
-      over: 0
+      over: 0,
+      // the spare tape on the road: on it (1; 2 = fading out, no lane left for it), its x (lanes), the lane it is going to, its sideways speed,
+      // its z, since when it fades · how many have been put out and taken, and the game time at which the next one is due
+      tpOn: 0,
+      tpX: 0,
+      tpTo: 0,
+      tpV: 0,
+      tpZ: 0,
+      tpF: 0,
+      tpN: 0,
+      tpGot: 0,
+      tpAt: free ? Infinity : GAME.tapeFirst
     };
   }
   function copyGame(g) {
@@ -1027,6 +1048,7 @@
     c.cel = g.cel.slice();
     return c;
   }
+  var tapeWait = (n) => Math.min(GAME.tapeGapMax, GAME.tapeGap * Math.pow(GAME.tapeGrow, Math.max(0, n - 1)));
   var nitroNeed = (lv) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv));
   var gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
   var baseAt = (d) => {
@@ -1163,6 +1185,7 @@
   var PICK_SIDE = 0.25;
   var PICK_W = 16;
   var CELL_R = 0.45;
+  var TAPE_R = 0.6;
   function laneTaken(g, lane, zA, zB, r, lv, H = PICK_H) {
     const veh = g.veh, L = ROAD.lane, gt = g.gt;
     for (let i = 0; i < NV; i++) {
@@ -1707,6 +1730,56 @@
           g.nch = g.nstock < G.nitroMax ? Math.max(0, g.nch - 1) : 0;
           out.push({ k: "charge", n: g.nstock, l: g.lives });
         }
+      }
+    }
+    const held = inp.tapes ?? G.tapesMax;
+    if (!g.tpOn) {
+      if (held >= G.tapesMax) g.tpAt += DT2;
+      else if (gt >= g.tpAt) {
+        const z = gd + aheadFor(g) - 4, pref = ((Math.imul(g.seed ^ 5369127, 2654435761) >>> 0) + g.tpN * 7) % 3 - 1;
+        const busy = (l) => {
+          for (let i = 0; i < NC; i++) {
+            const o = i * CF, n = cel[o];
+            if (n && Math.abs(cel[o + 5] - l) < 0.5 && cel[o + 2] - 14 < z && cel[o + 2] + (n - 1) * cel[o + 3] + 14 > z) return true;
+          }
+          return false;
+        };
+        let to = NaN;
+        for (let pass = 0; pass < 2 && to !== to; pass++) for (let k = 0; k < 3; k++) {
+          const l = (pref + 1 + k) % 3 - 1;
+          if ((pass || !busy(l)) && !laneTaken(g, l, z, z, TAPE_R, lv)) {
+            to = l;
+            break;
+          }
+        }
+        if (to === to) {
+          g.tpOn = 1;
+          g.tpX = g.tpTo = to;
+          g.tpV = 0;
+          g.tpZ = z;
+          g.tpF = 0;
+          g.tpN++;
+          out.push({ k: "tapeout", lane: to });
+        }
+      }
+    } else {
+      g.tpZ += g.vt * DT2;
+      if (g.tpZ < gd - 6) {
+        g.tpOn = 0;
+        g.tpAt = gt + G.tapeMiss;
+      } else if (g.tpOn === 2) {
+        if (gt - g.tpF > PICK_FADE) {
+          g.tpOn = 0;
+          g.tpAt = gt + G.tapeRetry;
+        }
+      } else if (keepClear(g, g, "tpX", "tpTo", "tpV", g.tpZ, g.tpZ, TAPE_R, lv, me, g.tpZ > hz, DT2)) {
+        g.tpOn = 2;
+        g.tpF = gt;
+      } else if (held < G.tapesMax && Math.abs(px - g.tpX * L) < 1.9 && Math.abs(g.tpZ - gd) < 2.4) {
+        g.tpOn = 0;
+        g.tpGot++;
+        g.tpAt = gt + tapeWait(g.tpGot);
+        out.push({ k: "tape", n: held + 1 });
       }
     }
     const lvN = Math.floor(lv);
@@ -2460,6 +2533,7 @@
       src = src || first;
       st.rwA = st.overT;
       st.rwB = st.overT;
+      const was = st.g;
       if (src) {
         const o = src.st;
         st.g = copyGame(o.g);
@@ -2483,6 +2557,12 @@
       st.yawV = 0;
       st.camXv = 0;
       const g = st.g;
+      if (was.tpGot > g.tpGot || !src) {
+        g.tpGot = was.tpGot;
+        g.tpN = was.tpN;
+        g.tpOn = 0;
+        g.tpAt = src ? was.tpAt : g.gt + (was.tpAt - was.gt);
+      }
       g.over = 0;
       g.inv = g.gt + GAME.reviveInv;
       g.combo = 0;
@@ -2632,14 +2712,14 @@
         st.nOn = nOn ? 1 : 0;
         const out = this._out;
         out.length = 0;
-        stepGame(g, { dt: DT, x: st.x, lane: st.lane, vel: st.vel, nitro: nOn }, out);
+        stepGame(g, { dt: DT, x: st.x, lane: st.lane, vel: st.vel, nitro: nOn, tapes: st.tapes }, out);
         for (const o of out) {
           o.t = T;
           this._gev.push(o);
           if (o.k === "swipe") {
             st.lane = o.back;
             st.xv = o.dir * GAME.swipeKick;
-          }
+          } else if (o.k === "tape") st.tapes = Math.min(GAME.tapesMax, st.tapes + 1);
         }
         if (g.over) {
           st.over = g.over;
@@ -4219,6 +4299,11 @@
           this.voices.push(new Blip(s, o, 1320, 1318.5, 0.25, 0.05, -0.2, 0.2), new Blip(s, o, 1980, 1975.5, 0.3, 0.045, 0.2, 0.26));
           break;
         // a nitro canister: it charges, then rings
+        case "tapeget":
+          v = new Click(s, o, 0.8, 1);
+          [659.3, 987.8, 1318.5, 1975.5].forEach((f, i) => this.voices.push(new Blip(s, o, f, f * 1.002, i === 3 ? 0.4 : 0.13, 0.06, i % 2 ? 0.35 : -0.35, 0.04 + 0.075 * i)));
+          break;
+        // a spare tape picked up: the cassette clacks in, four notes climb
         case "horn":
           v = new Horn(s, o);
           break;

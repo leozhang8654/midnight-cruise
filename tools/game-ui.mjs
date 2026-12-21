@@ -82,14 +82,15 @@ async function wreck(p, touch, once) {
   await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(150);
   ok('lane keys do nothing while the run is over', await p.evaluate((l) => MC.tl.stateAt(MC.tl.frontier()).lane === l, laneBefore));
   const posCrash = await p.evaluate(() => MC.state().road.pos);
+  const tapes0 = s.tapes;
   await p.keyboard.press('KeyR'); await p.waitForTimeout(450);
   s = await gs(p); const mid = await p.evaluate(() => ({ pos: MC.state().road.pos, vel: MC.state().road.vel }));
-  ok('R rewinds with a spare tape: panel hides, one of the three tapes spent, REW on screen', s.over === 0 && !s.panel && s.tapes === 2 && s.rew === 1 && s.osd === 'REW', `${s.tapes} tapes left`);
+  ok('R rewinds with a spare tape: panel hides, one tape spent, REW on screen', s.over === 0 && !s.panel && tapes0 >= 1 && s.tapes === tapes0 - 1 && s.rew === 1 && s.osd === 'REW', `${tapes0} → ${s.tapes} tapes`);
   ok('the picture runs backwards during the rewind', mid.vel < -20 && mid.pos < posCrash, `road ${posCrash.toFixed(0)} → ${mid.pos.toFixed(0)}, v=${mid.vel.toFixed(0)}`);
   await p.waitForTimeout(1000);
   st = await drive(p, 3000);
   s = await gs(p); ok('after the rewind the run carries on', s.over === 0 && s.phase === 'cruise' && s.rew === 0, `score ${s.score}`);
-  await p.evaluate(() => { const tl = MC.tl; tl._st.tapes = 0; tl._prev.tapes = 0; for (const c of tl._ck) c.st.tapes = 0; });      // (the other two tapes are taken away, to reach the end of them)
+  await p.evaluate(() => { const tl = MC.tl; for (const st of [tl._st, tl._prev, ...tl._ck.map((c) => c.st)]) { st.tapes = 0; st.g.tpOn = 0; st.g.tpAt = 1e9; } });      // (any tape left is taken away and no more are put out, to reach the end of them)
   await wreck(p);
   s = await gs(p); ok('second crash: no tape left, REWIND disabled, HOME focused', s.over >= 1 && s.panel && s.reviveOff && s.focus === 'home', JSON.stringify({ over: s.over, tapes: s.tapes, focus: s.focus }));
   await p.keyboard.press('KeyR'); await p.waitForTimeout(300);
@@ -100,7 +101,7 @@ async function wreck(p, touch, once) {
   await p.keyboard.press('Enter'); await p.waitForTimeout(900);
   s = await gs(p); ok('START from home → the intro plays again', s.phase === 'ign' && s.hud === 'hidden', s.phase);
   await p.keyboard.press('KeyS'); await p.waitForTimeout(900);
-  s = await gs(p); ok('S skips it → run 2, score reset, police on the bumper again', s.phase === 'cruise' && s.over === 0 && s.run === 2 && s.score < 300 && s.pol === 1 && s.tapes === 3, `run ${s.run}, score ${s.score}, ${s.tapes} tapes, ct ${s.ct.toFixed(2)}`);
+  s = await gs(p); ok('S skips it → run 2, score reset, police on the bumper again', s.phase === 'cruise' && s.over === 0 && s.run === 2 && s.score < 300 && s.pol === 1 && s.tapes === GAME.tapesStart, `run ${s.run}, score ${s.score}, ${s.tapes} tapes, ct ${s.ct.toFixed(2)}`);
   st = await drive(p, 3500);
   // pause menu
   await p.keyboard.press('KeyP'); await p.waitForTimeout(300);

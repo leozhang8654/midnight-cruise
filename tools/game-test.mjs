@@ -5,7 +5,7 @@
 import { Timeline } from '../js/timeline.js';
 import { Synth } from '../js/audio/synth.js';
 import { GAME, IGNITION } from '../js/cue.js';
-import { NV, VF, policeClose, P_HOOK, HOOK_Z, T_CAR, T_VAN, T_TAXI, T_BLOCK, T_WEAVE, COMMIT, STEADY, CAR_HL, H_TWIN, H_WALK, I_OFF, NASTY, HALF_W, CAR_HW, jink, freshGame, stepGame, laneV, laneRate, gameBase, baseAt, heliStrikes, revs, sway, reactAt } from '../js/game.js';
+import { NV, VF, policeClose, P_HOOK, HOOK_Z, T_CAR, T_VAN, T_TAXI, T_BLOCK, T_WEAVE, COMMIT, STEADY, CAR_HL, H_TWIN, H_WALK, I_OFF, NASTY, HALF_W, CAR_HW, jink, freshGame, stepGame, laneV, laneRate, gameBase, baseAt, heliStrikes, revs, sway, reactAt, tapeWait } from '../js/game.js';
 import { threatGrid, wayThrough } from '../js/foresight.js';
 import { play } from './bot.mjs';
 import { overlaps } from './pickup-overlap.mjs';
@@ -85,11 +85,12 @@ let crashT;
   st = tl.stateAt(overT + 1.0 + GAME.reviveHold + 0.3);
   ok('rewind: resumes about 3 s before the crash, invulnerable, road position restored', st.over === 0 && st.g.gd < gdCrash - 100 && Math.abs(st.g.gd - before.gd) < 90 && Math.abs(st.pos - before.pos) < 90 && st.g.inv > st.g.gt && st.vel > 40, `distance ${st.g.gd.toFixed(0)} (3 s before: ${before.gd.toFixed(0)}, crash: ${gdCrash.toFixed(0)}), ${st.vel.toFixed(0)} u/s`);
   ok('rewind: the score is the one from the restore point', Math.abs(st.g.score - before.score) < 700);
-  // three tapes: the second and third crash can be rewound too, the fourth cannot
+  // one spare tape: a second crash can only be rewound with a tape found on the road in between
   { let n = 1, t = overT + 4, last = null;
-    for (let i = 0; i < 4000 && n < 4; i++, t += 0.25) { const q = tl.stateAt(t); if (q.over) { last = q.overT; tl.add('revive', q.overT + 1.0); n++; t = q.overT + 3; } }
-    const end = tl.stateAt(last + 2.5);
-    ok('three tapes: three rewinds are granted, the fourth is refused', n === 4 && end.over !== 0 && end.tapes === 0 && end.rev === 3, `${n - 1} rewinds, ${end.tapes} tapes left, over ${end.over}`); }
+    for (let i = 0; i < 4000 && n < 12; i++, t += 0.25) { const q = tl.stateAt(t); if (q.over) { last = q.overT; if (!q.tapes) break; tl.add('revive', q.overT + 1.0); n++; t = q.overT + 3; } }
+    tl.add('revive', last + 1.0);
+    const end = tl.stateAt(last + 2.5), found = tl.gameEvents(0, last + 2.5).filter((e) => e.k === 'tape').length;
+    ok('one tape to start with: a rewind for it and one for every tape found on the road, the next is refused', end.over !== 0 && end.tapes === 0 && end.rev === n && n === GAME.tapesStart + found, `${n} rewinds, ${found} tapes found, ${end.tapes} left, over ${end.over}`); }
 }
 
 // ── sideswipe, the tail-close window, busted ──
@@ -274,15 +275,54 @@ let crashT;
   const r = play(5, 120);
   ok('gears engage with distance', r.g.gear >= 3 && r.st.vel > GAME.gears[r.g.gear] - 1, `gear ${r.g.gear + 1} at ${Math.round(r.g.gd)} units, ${r.st.vel.toFixed(0)} u/s`);
   ok('score, cells and overtakes accumulate', r.g.score > 10000 && r.g.cells > 50 && r.g.passed > 40, `score ${Math.round(r.g.score)}, cells ${r.g.cells}, passed ${r.g.passed}`);
-  ok('a run starts with three spare tapes and earns no more', GAME.tapesStart === 3 && r.st.tapes === 3 && r.g.cells > 100 && !r.tl.gameEvents(0, 1e9).some((e) => e.k === 'tape'), `${r.st.tapes} tapes after ${r.g.cells} cells`);
   {
-    // … and the next run starts with three again, whatever was spent
+    const got = r.tl.gameEvents(0, 1e9).filter((e) => e.k === 'tape').length;
+    ok('a run starts with one spare tape', GAME.tapesStart === 1 && fresh().stateAt(C + 2).tapes === 1 && r.st.tapes === Math.min(GAME.tapesMax, 1 + got), `${r.st.tapes} tapes after ${got} found`);
+  }
+  {
+    // … and the next run starts with one again, whatever was spent or found
     const tl = fresh(), oT = tl.stateAt(C + 40).overT; tl.add('revive', oT + 1);
     const spent = tl.stateAt(oT + 3).tapes; let o2 = null; for (let T = oT + 3; T < oT + 60 && !o2; T += 0.25) { const st = tl.stateAt(T); if (st.over) o2 = st.overT; }
     tl.add('home', o2 + 1); tl.add('start', o2 + 2.5); tl.add('skip', o2 + 3.3);
     const st = tl.stateAt(o2 + 5);
-    ok('a rewind spends one; the next run has three again', spent === 2 && st.run === 2 && st.tapes === 3 && tl.phaseAt(o2 + 5).phase === 'cruise', `${spent} left after the rewind, ${st.tapes} at the start of run ${st.run}`);
+    ok('a rewind spends one; the next run has one again', spent === 0 && st.run === 2 && st.tapes === 1 && st.g.tpGot === 0 && tl.phaseAt(o2 + 5).phase === 'cruise', `${spent} left after the rewind, ${st.tapes} at the start of run ${st.run}`);
   }
+}
+
+// ── spare tapes on the road ──
+{
+  // a driver that goes for them: the first after tapeFirst s, the next tapeGap s after it is taken, none while the rack is full
+  const r = play(11, 230, { tapes: 1 }), ev = r.tl.gameEvents(0, 1e9), gt = (t) => t - C;
+  const outs = ev.filter((e) => e.k === 'tapeout'), gots = ev.filter((e) => e.k === 'tape');
+  ok('the first spare tape comes over the horizon tapeFirst seconds into the run', outs.length > 0 && gt(outs[0].t) >= GAME.tapeFirst - 0.01 && gt(outs[0].t) < GAME.tapeFirst + 6, outs.length ? `${gt(outs[0].t).toFixed(1)} s` : 'none');
+  ok('driving through it adds it to the rack', gots.length >= 2 && gots[0].n === 2 && gots[1].n === 3 && r.tl.stateAt(gots[0].t + 0.1).tapes === 2, gots.map((e) => `${gt(e.t).toFixed(1)} s → ${e.n}`).join(', '));
+  const next = gots.length ? outs.find((e) => e.t > gots[0].t) : null;
+  ok('the next one waits tapeGap seconds after the first is taken', !!next && next.t - gots[0].t >= GAME.tapeGap - 0.01 && next.t - gots[0].t < GAME.tapeGap + 8, next ? `${(next.t - gots[0].t).toFixed(1)} s later` : 'none');
+  ok('the rack holds tapesMax: once it is full no more are put out', r.st.tapes === GAME.tapesMax && gots.length === GAME.tapesMax - GAME.tapesStart && !outs.some((e) => e.t > gots[gots.length - 1].t) && r.g.tpOn === 0, `${r.st.tapes} tapes, ${outs.length} put out, ${gots.length} taken in ${gt(r.T ?? C + 230).toFixed(0)} s`);
+  ok('each one is rarer than the last, up to tapeGapMax', tapeWait(1) === GAME.tapeGap && Math.abs(tapeWait(2) - GAME.tapeGap * GAME.tapeGrow) < 1e-9 && tapeWait(3) > tapeWait(2) && tapeWait(40) === GAME.tapeGapMax, [1, 2, 3, 4, 5, 6].map((n) => tapeWait(n).toFixed(0)).join(' · ') + ' s');
+  // it never sits under a vehicle (like the cells, it slides to a clear lane or fades), and it is taken only by driving through it
+  { const tl = new Timeline(); tl.load(r.ev); let under = 0, seen = 0, far = 0;
+    for (let T = C + 28; T < C + 140; T += 1 / 30) { const st = tl.stateAt(T), g = st.g; if (g.tpOn !== 1) continue; seen++;
+      for (let i = 0; i < NV; i++) { const o = i * VF, ty = g.veh[o]; if (ty && Math.abs(g.veh[o + 2] - g.tpZ) < 2.2 && Math.abs(g.veh[o + 1] - g.tpX) * 5 < HALF_W[ty] + 0.5) under++; } }
+    for (const e of gots) { const a = tl.stateAt(e.t - 1 / 60); if (Math.abs(a.x - a.g.tpX * 5) > 2.1 || Math.abs(a.g.tpZ - a.g.gd) > 5) far++; }
+    ok('a tape on the road never sits under a vehicle, and is taken only by driving through it', seen > 60 && under === 0 && far === 0, `${seen} frames with a tape on the road, ${under} under a vehicle`); }
+  // a tape driven past comes round again; the wait for the next one only grows when one is taken
+  { const p = play(11, 80), e2 = p.tl.gameEvents(0, 1e9), o2 = e2.filter((e) => e.k === 'tapeout'), g2 = e2.filter((e) => e.k === 'tape');
+    const missed = o2.filter((o, i) => o2[i + 1] && !g2.some((g) => g.t > o.t && g.t < o2[i + 1].t));
+    ok('a tape driven past comes round again tapeMiss seconds later', missed.length > 0 && missed.every((o) => { const nx = o2[o2.indexOf(o) + 1].t - o.t; return nx > GAME.tapeMiss && nx < GAME.tapeMiss + 12; }), `${o2.length} put out, ${g2.length} taken by a driver who does not go for them`); }
+  // a tape taken in the seconds a rewind undoes stays taken: it is not on the road a second time
+  // (the driver takes its first tape; a second later a car is put in its way on its last life, and the crash is rewound)
+  { const tp = gots[0], tl = new Timeline(); tl.load(r.ev.filter((e) => e.t <= tp.t + 1));
+    tl.stateAt(tp.t + 1.2);
+    { const st = tl._st, g = st.g, o = (NV - 1) * VF; g.lives = 1; g.inv = 0; g.stG = 0;
+      g.veh.fill(0, o, o + VF); g.veh[o] = T_CAR; g.veh[o + 1] = st.lane; g.veh[o + 2] = g.gd + 3; g.veh[o + 3] = g.vt; g.veh[o + 4] = 2.4; g.veh[o + 5] = (st.lane + 1) << 9; g.veh[o + 8] = g.nid++; }
+    let st = tl.stateAt(tp.t + 2.2); const overT = st.overT, over = st.over, had = st.tapes;
+    tl.add('revive', overT + 1);
+    const a = tl.stateAt(overT + 1 + GAME.reviveHold + 0.2), again = (() => { tl.stateAt(overT + 12); return tl.gameEvents(overT + 1, overT + 12).filter((e) => e.k === 'tape' || e.k === 'tapeout').length; })();
+    ok('a tape taken in the seconds a rewind undoes stays taken (the rack keeps it, the road does not offer it twice)', over && overT - tp.t < 2.5 && a.g.gt < tp.t - C && had === 2 && a.tapes === 1 && a.g.tpGot === 1 && a.g.tpOn === 0 && again === 0 && a.g.tpAt - (tp.t - C) > GAME.tapeGap - 0.5,
+      `crash ${(overT - tp.t).toFixed(2)} s after the tape; ${had} → ${a.tapes} in the rack, next one due ${(a.g.tpAt - a.g.gt).toFixed(0)} s on`); }
+  // free cruise has none
+  { const g = freshGame(3, 1), out = []; for (let i = 0; i < 240 * 50; i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: 60, nitro: false, tapes: 0 }, out); ok('free cruise: no spare tapes', !out.some((e) => e.k === 'tape' || e.k === 'tapeout') && g.tpOn === 0); }
 }
 
 // ── pickups never sit under a vehicle: they slide to a clear lane (or the cells in the way fade out where they are) ──

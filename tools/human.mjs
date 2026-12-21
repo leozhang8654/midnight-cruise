@@ -1,7 +1,8 @@
 // How long does a run last for a driver with human limits? The bot (tools/bot.mjs) reacts at once and never slips, so it only
 // shows that the road is passable. This driver plans the same way but: sees a limited stretch of road ahead, acts `lag` seconds
 // after deciding, and now and then is late by a good deal more (a lapse). It fires the nitro when it has lost a life (to get it
-// back) or when the stock is full, and spends its spare tapes when the run ends.
+// back) or when the stock is full, goes for a spare tape
+// on the road when the way to it is as safe as the way it was taking, and spends its spare tapes when the run ends.
 //   node tools/human.mjs ['{"nitroCells":110}'] [seeds=10] [secs=600] [skills=average,skilled,expert] [lv=0]
 // opt.observe(tl, T) is called at every step, after the state there is known (it must only read).
 // Prints, per skill: when the first run-ending hit comes, when the run is finally over (tapes spent), and what did it.
@@ -38,12 +39,15 @@ export function drive(seed, secs, sk, opt = {}) {
     if (pend) { if (T >= pend.t) { tl.add('lane', T, { dir: pend.d }); pend = null; last = T; } continue; }
     if ((tb && tb.u < TURBO.sustain - 0.3) || T - last < 0.28) continue;            // (a burst smashes through: no steering needed)
     const safe = tb ? Math.max(0, TURBO.sustain + TURBO.recover * GAME.nitroTail + GAME.nitroGrace - tb.u - 0.15) : 0;
-    const r = plan(st, { horizon: sk.horizon, tSwitch: 0.34, ...(safe ? { safe } : {}) });
+    // a spare tape on the road, in sight, and room in the rack: worth a lane change if the way stays as safe
+    let want, wantK;
+    if (g.tpOn === 1 && st.tapes < GAME.tapesMax && opt.tapes !== false) { const dt = (g.tpZ - g.gd) / Math.max(1, st.vel - g.vt); if (dt > 0 && dt < sk.horizon) { want = g.tpTo; wantK = Math.floor(dt / FS_STEP); } }
+    const r = plan(st, { horizon: sk.horizon, tSwitch: 0.34, ...(safe ? { safe } : {}), ...(wantK === undefined ? {} : { wantK }) }, want);
     if (r.moves.length && r.moves[0].k === 0) pend = { t: T + sk.lag + (rnd() - 0.5) * 0.06 + (rnd() < sk.lapse ? sk.late[0] + rnd() * (sk.late[1] - sk.late[0]) : 0), d: r.moves[0].d };
   }
   const ev = tl.gameEvents(0, end), g = tl.stateAt(Math.min(end, C + (final ?? secs))).g;
   const hits = ev.filter((e) => e.k === 'stumble' || e.k === 'crash' || e.k === 'bust');
-  return { firstOver, final, rewinds, hits: hits.map((e) => e.by || e.k), nitros: ev.filter((e) => e.k === 'nitro').length, charges: g.charges, cells: g.cells, score: g.score, lv: g.lvN, star: g.starMax };
+  return { firstOver, final, rewinds, hits: hits.map((e) => e.by || e.k), nitros: ev.filter((e) => e.k === 'nitro').length, charges: g.charges, cells: g.cells, score: g.score, lv: g.lvN, star: g.starMax, tapes: g.tpGot, tapesOut: g.tpN };
 }
 
 if (process.argv[1].endsWith('human.mjs')) {
