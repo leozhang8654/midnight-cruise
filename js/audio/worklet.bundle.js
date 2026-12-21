@@ -872,6 +872,11 @@
     g.lvT = g.gt;
     g.lvR = Math.max(0, Math.min(PACE_MAX, +rate || 0));
   }
+  var EASE = { react: 0.3, gap: 0.4, cad: 1, cut: 2, rest: 1.5, star: 1.5, nitro: 0.4 };
+  var easeOf = (g) => g.ez || 0;
+  function setEase(g, e) {
+    g.ez = Math.max(0, Math.min(1, +e || 0));
+  }
   var reactAt = (lv) => ramp(GAME.react, lv);
   var blinkAt = (lv) => ramp(GAME.sigBlink, lv);
   var moveAt = (lv) => ramp(GAME.sigMove, lv);
@@ -1049,7 +1054,7 @@
     return c;
   }
   var tapeWait = (n) => Math.min(GAME.tapeGapMax, GAME.tapeGap * Math.pow(GAME.tapeGrow, Math.max(0, n - 1)));
-  var nitroNeed = (lv) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv));
+  var nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv)) * (1 - EASE.nitro * ez);
   var gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
   var baseAt = (d) => {
     const A = GAME.gearAt, V = GAME.gears;
@@ -1239,7 +1244,7 @@
     let u = g.genU;
     const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];
     const kf = clamp2((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);
-    const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g))));
+    const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g)))) * (1 + EASE.gap * easeOf(g));
     const side = () => rnd(g) < 0.5 ? -1 : 1;
     if (g.gapWant > 0 && i >= 3) {
       const D = g.gapWant, n = Math.max(2, Math.round(D * w / 34));
@@ -1396,9 +1401,10 @@
     }
     g.lives = 1;
     g.stG = gt + GAME.stumbleGrace;
-    g.ramNext = Math.max(g.ramNext, gt + GAME.hitRest);
-    g.drNext = Math.max(g.drNext, gt + GAME.hitRest);
-    g.atkGap = Math.max(g.atkGap, gt + GAME.hitRest);
+    const hitRest = GAME.hitRest + EASE.rest * easeOf(g);
+    g.ramNext = Math.max(g.ramNext, gt + hitRest);
+    g.drNext = Math.max(g.drNext, gt + hitRest);
+    g.atkGap = Math.max(g.atkGap, gt + hitRest);
     if (g.drT >= 0 && by !== "heli") {
       g.drT = -1;
       out.push({ k: "calloff" });
@@ -1505,7 +1511,7 @@
     const up = gd - g.tr;
     for (let n = 0; g.genU < up + aheadFor(g) && n < 6; n++) genRow(g);
     let mult = gameMult(g);
-    const lv = lvOf(g), react = reactAt(lv), warn = react + G.warn, cad = 1 / (1 + G.cadence * Math.min(lv, G.lvCap));
+    const ez = easeOf(g), lv = lvOf(g), react = reactAt(lv) + EASE.react * ez, warn = react + G.warn, cad = (1 + EASE.cad * ez) / (1 + G.cadence * Math.min(lv, G.lvCap));
     const endLane = g.mid ? null : g.path;
     let grid0 = null;
     const fair = (cells) => {
@@ -1723,7 +1729,7 @@
       g.pC += G.ptsCell * mult;
       out.push({ k: "cell" });
       if (!inp.nitro && g.nstock < G.nitroMax) {
-        g.nch += 1 / nitroNeed(lv);
+        g.nch += 1 / nitroNeed(lv, ez);
         if (g.nch >= 1 - 1e-9) {
           g.nstock++;
           g.charges++;
@@ -1787,7 +1793,7 @@
       g.lvN = lvN;
       out.push({ k: "level", n: lvN });
     }
-    const wd = gd - g.wd0;
+    const wd = (gd - g.wd0) / (1 + EASE.star * ez);
     let floor = 1;
     while (floor < 5 && wd >= G.starAt[floor]) floor++;
     floor = Math.max(floor, lv >= G.starFloorLv[3] ? 4 : lv >= G.starFloorLv[2] ? 3 : lv >= G.starFloorLv[1] ? 2 : 1);
@@ -1889,7 +1895,7 @@
             if (nasty) {
               g.cuts++;
               veh[pick + 5] |= NASTY;
-              g.cutNext = gt + ramp(G.cut, lv) * (0.6 + 0.8 * rnd(g));
+              g.cutNext = gt + ramp(G.cut, lv) * (1 + EASE.cut * ez) * (0.6 + 0.8 * rnd(g));
             } else g.flowNext = gt + ramp(G.flow, lv) * (0.6 + 0.8 * rnd(g));
             out.push({ k: nasty ? "cutin" : "drift", lane: to, from });
             break;
@@ -2667,6 +2673,11 @@
           if (cruise && st.run > 0 && !st.over) {
             setPace(st.g, e.rate);
             this._gev.push({ t: T, k: "pace", r: st.g.lvR });
+          }
+        } else if (e.type === "ease") {
+          if (cruise && st.run > 0 && !st.over) {
+            setEase(st.g, e.e);
+            this._gev.push({ t: T, k: "ease", e: st.g.ez });
           }
         } else if (e.type === "revive") {
           if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T);

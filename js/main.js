@@ -10,6 +10,7 @@ import { UI } from './ui.js';
 import { AudioEngine } from './audio/engine.js';
 import { SkillObserver } from './skill.js';
 import { Monitor } from './monitor.js';
+import { Dda, DDA } from './dda.js';
 import { Telemetry } from './telemetry.js';
 
 const Q = new URLSearchParams(location.search);
@@ -91,6 +92,24 @@ const ui = new UI(app);
 // the skill observer watches every run (it only reads the timeline); ?ai=1 or the ` key shows what it thinks
 const skill = new SkillObserver(), monitor = new Monitor(skill, { open: Q.get('ai') === '1' });
 let skillErr = false;
+// dynamic difficulty (js/dda.js): for now only with ?dda=1. It reads the observer and sets the pace of the level and the easing of
+// the road through timeline events, like any input.
+const dda = Q.get('dda') === '1' && !Q.has('capture') && !Q.has('events') && !Q.get('script') ? new Dda(skill) : null;
+monitor.dda = dda;
+let ddaRun = null, ddaFirst = false;
+try { ddaFirst = !localStorage.getItem('mc-dda-played'); } catch (_) { /* no storage: treat every run as a later one */ }
+function ddaStep() {
+  if (skill.run !== ddaRun) {                 // a new run
+    ddaRun = skill.run; dda.newRun(ddaFirst);
+    if (ddaRun && ddaFirst) { ddaFirst = false; try { localStorage.setItem('mc-dda-played', '1'); } catch (_) { /* ignore */ } }
+  }
+  const g = skill.lastG;
+  if (!ddaRun || !g || g.over) return;
+  const r = dda.decide(g.gt, g);
+  if (!r) return;
+  if (r.rate !== undefined && r.rate !== (g.lvR ?? 1)) app.addEvent('pace', { rate: r.rate });
+  if (r.ease !== undefined && r.ease !== (g.ez || 0)) app.addEvent('ease', { e: r.ease });
+}
 // run statistics for tuning the difficulty (js/telemetry.js): read-only, and switched off in tools / captures
 const telemetry = Q.has('capture') || Q.has('events') || Q.get('script') ? null : new Telemetry(app, { mobile, Q });
 if (telemetry) telemetry.mount();
@@ -166,7 +185,7 @@ function frame(p) {
   const T = now();
   if (!frozen) { ui.announce(T); ui.tally(T); }
   if (!frozen && telemetry && !telErr) { try { telemetry.sample(tl, T, dt); } catch (e) { telErr = true; console.warn('telemetry stopped', e); } }   // (before the skill observer, so a run that just ended is summarised whole)
-  if (!frozen && !skillErr) { try { skill.sample(tl, T); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); } }   // (it must never take the game down)
+  if (!frozen && !skillErr) { try { skill.sample(tl, T); if (dda) ddaStep(); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); } }   // (it must never take the game down)
   let s;
   if (Q.has('perf')) {
     const a = performance.now(); s = render(T);
@@ -192,6 +211,7 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
+  dda: dda ? { ver: DDA.VER, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease }) } : null,
   skill: () => skill.snapshot(), skillSummary: () => skill.summary() ?? skill.lastSummary ?? null,
   telemetry,
 };
