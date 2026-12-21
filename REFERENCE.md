@@ -105,7 +105,7 @@ The score is thirteen bars in A minor at 120 BPM: a pedal bass, a ticking hat an
 
 Heat from hits cools by one star every 12 s once 10 s pass without an incident, but never below the level the road has earned. **The third nitro burst cools the heat by two stars**, and the road count for the next star carries on from there. The call-out for each burst counts them (NITRO 1/3 TO COOL THE HEAT).
 
-**The threat level** (LV beside the stars) is the other clock. It rises by one every 20 seconds of a run and never comes down:
+**The threat level** (LV beside the stars) is the other clock. It rises by one every 20 seconds of a run and never comes down (the game has a hook for a difficulty algorithm, the timeline's `pace` event, which changes how fast it climbs from then on: × 0 to × 4, never down; nothing in the game uses it yet, it is for the test bench in `tools/sim/`):
 
 - **You get less time.** The reaction time everything on the road allows you falls from 0.72 s at level 0 to 0.28 s (reached in a little over four minutes). Every police warning lasts that plus 0.45 s: 1.17 s at first, 0.73 s at the end.
 - **Attacks come sooner.** The pauses between attacks shrink with every level (intervals ÷ (1 + 0.1 × level), up to level 20), and the helicopter stays for more attacks.
@@ -253,6 +253,10 @@ node tools/juice.mjs renders/juice 1280x720 chain,fling,outrun,crash,results   #
 
 ```bash
 node tools/human.mjs '{}' 16 900   # how long a run lasts for drivers with human limits (reaction lag, lapses): novice, average, skilled, expert
+```
+
+```bash
+node tools/sim/bench.mjs [--full]   # test bench: 11 simulated player styles × difficulty algorithms on the same seeds, in parallel; writes a report to tools/sim/results/ (not committed)
 ```
 
 ```bash

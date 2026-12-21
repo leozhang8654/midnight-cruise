@@ -23,3 +23,6 @@ press/*
 !press/cover-1920x1080.jpg
 !press/screenshot-05-searchlight.jpg
 !press/screenshot-07-nitro-trucks.jpg
+
+# test bench output (tools/sim/bench.mjs): regenerate, never committed
+tools/sim/results/
