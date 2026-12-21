@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, PACE_MAX } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK } from '../../js/dda-rl.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
 import { STYLES, C0 } from '../sim/drivers.mjs';
@@ -19,14 +19,15 @@ import { STYLES, C0 } from '../sim/drivers.mjs';
 // The score, per decision (every 5 s). A step is worth 1 at most, so a run's score out of the most it could be reads as
 // "the share of the time the game was just right":
 //   zone   the hits of late, as hits a minute (each hit fading over TAU s). Inside ZONE is "just right": 1. Over it the score
-//          falls, to -2 (too hard). Under it (too easy) the score is how near the game is to the hardest it can be for this
+//          falls, to 0 at twice the top of the zone (too hard; never under 0, so that driving on is always worth more than
+//          the run ending). Under it (too easy) the score is how near the game is to the hardest it can be for this
 //          driver: the level as a share of GAME.lvCap (where the game stops getting harder), times the share of the easing
 //          taken off. A driver nothing can touch at the top level on an uneased road scores 1: there is nothing left to do.
 //   over   a crash that costs a rewind tape; END when the run ends for good (and nothing more is scored after it)
 //   flip   a knob turned back within FLIP_T s of being turned the other way; move: any turn of a knob (a small cost: stay steady)
-export const REWARD = { VER: 2, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 8, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98 };
+export const REWARD = { VER: 3, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98 };
 // h: hits a minute of late · top: 0 … 1, how near the game is to its hardest
-export const zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(-2, 1 - 2 * (h - b) / b); };
+export const zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(0, 1 - (h - b) / b); };
 export const topOf = (g, ease) => Math.min(1, lvOf(g) / GAME.lvCap) * (1 - ease);
 
 const S = SKILL, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -37,7 +38,8 @@ export const rng32 = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Ma
 // A driver drawn at random between (and a little beyond) the four of tools/human.mjs, so the learner meets a crowd and not
 // eleven faces. No fumbles and no missed swipes: those two styles are kept out of training, to test on drivers it never met.
 export function randomStyle(rnd) {
-  const c = (v) => clamp(v, 0, 1), u = rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
+  // (a third of the drivers are drawn from the weak end: a beginner who is driven off the road is the worst the game can do)
+  const c = (v) => clamp(v, 0, 1), u = rnd() < 0.33 ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
   const N = S.novice, X = S.expert, n = rnd(), nitro = n < 0.6 ? 'balanced' : n < 0.8 ? 'hoard' : 'eager';
   if (rnd() < 0.12) return { learn: ['novice', rnd() < 0.5 ? 'expert' : 'skilled', 20 + Math.floor(rnd() * 40)], nitro };
   return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < 0.15 ? { dare: true } : {}) };
@@ -113,7 +115,7 @@ export class Run {
   }
   _set(rate, ease) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (Number.isFinite(ease) && ease !== (g.ez || 0)) this.tl.add('ease', this.T, { e: ease }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
-  act(k) { const [rate, ease] = stepTo(this.rate, this.ease, k); this.set(rate, ease); }
+  act(k) { const [rate, ease] = stepTo(this.rate, this.ease, capK(k, this.st.g)); this.set(rate, ease); }
   // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure)
   set(rate, ease) {
     if (!this.mid) throw new Error('not at a decision');

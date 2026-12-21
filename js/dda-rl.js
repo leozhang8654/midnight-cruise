@@ -47,7 +47,10 @@ const NP = RL.PACE.length, NE = RL.EASE.length;
 export const best = (q) => { let a = 0, b = 0; for (let i = 1; i < NP; i++) if (q[i] > q[a]) a = i; for (let i = 1; i < NE; i++) if (q[NP + i] > q[NP + b]) b = i; return a * NE + b; };
 // one step from where a knob is towards where it should be
 const toward = (v, to, step) => (to > v ? Math.min(to, v + step) : Math.max(to, v - step));
+export const capK = (k, g) => capped(k, g);
 export const stepTo = (rate, ease, k) => [toward(rate, RL.PACE[Math.floor(k / NE)], RL.RATE_STEP), toward(ease, RL.EASE[k % NE], RL.EASE_STEP)];
+// (once the level is where the game stops getting harder, GAME.lvCap, there is nothing to hurry for: the pace is the usual one at most)
+const capped = (k, g) => (lvOf(g) >= GAME.lvCap && RL.PACE[Math.floor(k / NE)] > 1 ? RL.PACE.indexOf(1) * NE + k % NE : k);
 
 export class DdaRl {
   // observer: the SkillObserver watching the same timeline · policy: the trained network · firstRun: this player has never finished a run
@@ -60,7 +63,7 @@ export class DdaRl {
     if (t < this.next) return null;
     this.next = t + RL.DECIDE;
     if (t < (this.first ? RL.QUIET_FIRST : RL.QUIET)) return null;
-    const s = this.ob.snapshot(), x = features(s, g, t, this.rate, this.ease), [rate, ease] = stepTo(this.rate, this.ease, best(values(this.policy, x))), out = {};
+    const s = this.ob.snapshot(), x = features(s, g, t, this.rate, this.ease), [rate, ease] = stepTo(this.rate, this.ease, capped(best(values(this.policy, x)), g)), out = {};
     if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); this.rate = rate; out.rate = rate; }
     if (ease !== this.ease) { this._log(t, 'ease', this.ease, ease, s); this.ease = ease; out.ease = ease; }
     if (out.rate !== undefined || out.ease !== undefined) { this.sent = 1; return out; }

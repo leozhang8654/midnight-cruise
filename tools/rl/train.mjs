@@ -3,12 +3,14 @@
 //
 //   · Practice runs: a random driver (run.mjs randomStyle) on a random road, the current network at the knobs (now and then it
 //     heads for a setting picked at random for a while, to see other situations).
-//   · Look-ahead: at some of the decisions the run is copied once for each setting the knobs could head for (4 paces × 3
-//     easings, RL.PACE and RL.EASE). Every copy heads for its setting and stays with it for DEPTH decisions (40 s); what is
-//     still to come after that is the network's own estimate. All the copies meet the same road, the same driver and the same
-//     lapses of the driver at the same moments, so the twelve results differ by the setting and as little as can be by luck.
-//   · Learning: the network is fitted to those results: how good the situation is (the average of the twelve), and how much
-//     better or worse each pace and each easing is than that average. In the game only the second part is used.
+//   · Look-ahead: at some of the decisions the run is copied six times: once for each pace the knob could head for (RL.PACE,
+//     with the easing the network would pick), and once for each other easing (RL.EASE, with the pace it would pick). Every
+//     copy heads for its setting and stays with it for DEPTH decisions (40 s), then lets the network drive the knobs for TAIL
+//     decisions more (the level never comes down, so what a pace costs a weak driver shows minutes later); what is still to
+//     come after that is the network's own estimate. All the copies meet the same road, the same driver and the same lapses
+//     of the driver at the same moments, so the results differ by the setting and as little as can be by luck.
+//   · Learning: the network is fitted to those results: how good the situation is (their average), and how much better or
+//     worse each pace and each easing is than that average. In the game only the second part is used.
 //   · Exam: every few minutes, 120 runs kept apart (6 kinds of driver × 20 roads). The first exam is also sat by the game as it
 //     is and by the rule-based controller (js/dda.js): the marks to beat. Marks are out of 100 (see REWARD in run.mjs).
 //
@@ -39,20 +41,23 @@ if (!isMainThread) {
   const net = new MLP(SIZES);
   const q = (x) => net.forward(x);
   const worth = (o) => { const k = top(o); return o[NP + NE] * V_SCALE + o[Math.floor(k / NE)] + o[NP + k % NE]; };
-  // every setting tried out from the decision `run` stands at → what each came to
-  const lookAhead = (run, depth) => {
-    const out = new Array(NK);
-    for (let k = 0; k < NK; k++) {
-      const f = run.fork(); let G = 0, disc = 1;
-      for (let h = 0; h < depth; h++) {
-        f.act(k);
+  // the settings tried out from the decision `run` stands at → { ks: the settings, g: what each came to }
+  const lookAhead = (run, k0, depth, tail) => {
+    const a0 = Math.floor(k0 / NE), b0 = k0 % NE, ks = [], g = [];
+    for (let a = 0; a < NP; a++) ks.push(a * NE + b0);
+    for (let b = 0; b < NE; b++) if (b !== b0) ks.push(a0 * NE + b);
+    for (const k of ks) {
+      const f = run.fork(); let G = 0, disc = 1, kk = k;
+      for (let h = 0; h < depth + tail; h++) {
+        f.act(kk);
         const d = f.toDecision(); G += disc * d.r; disc *= REWARD.GAMMA;
         if (d.done) break;
-        if (h === depth - 1) G += disc * worth(q(d.x));
+        const o = q(d.x);
+        if (h === depth + tail - 1) G += disc * worth(o); else if (h >= depth - 1) kk = top(o);
       }
-      out[k] = G;
+      g.push(G);
     }
-    return out;
+    return { ks, g };
   };
   parentPort.on('message', (j) => {
     if (j === null) return process.exit(0);
@@ -68,7 +73,7 @@ if (!isMainThread) {
       if (j.ctl === 'fixed') { run.set(run.rate, run.ease); continue; }
       if (rules) { rules.decide(Math.max(run.st.g.gt, rules.next), run.st.g); run.set(rules.rate, rules.ease); continue; }
       const o = q(d.x);
-      if (rnd() < j.search) samples.push({ x: d.x, g: lookAhead(run, j.depth) });
+      if (rnd() < j.search) samples.push({ x: d.x, ...lookAhead(run, top(o), j.depth, j.tail) });
       if (!roam && rnd() < j.eps) { roam = 3 + Math.floor(rnd() * 8); roamK = Math.floor(rnd() * NK); }
       if (roam) { roam--; run.act(roamK); } else run.act(top(o));
     }
@@ -77,7 +82,7 @@ if (!isMainThread) {
   });
 } else {
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), val = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
-  const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), search = +val('search', 0.3), eps = +val('eps', 0.06);
+  const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), tail = +val('tail', 28), search = +val('search', 0.3), eps = +val('eps', 0.06);
   const evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), EMA = 0.005;
   mkdirSync(out, { recursive: true });
   const rnd = rng32(seed0 + Date.now() % 1e6), net = new MLP(SIZES, rng32(seed0), 0.1), opt = new Adam(net.p.length, LR);
@@ -94,9 +99,9 @@ if (!isMainThread) {
     for (let s = 0; s < steps; s++) {
       grad.fill(0);
       for (let b = 0; b < BATCH; b++) {
-        const { x, g } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts); let m = 0; for (let k = 0; k < NK; k++) m += g[k] / NK;
+        const { x, ks, g } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length; let m = 0; for (let i = 0; i < n; i++) m += g[i] / n;
         d.fill(0);
-        for (let k = 0; k < NK; k++) { const ia = Math.floor(k / NE), ib = NP + k % NE, e = o[ia] + o[ib] - (g[k] - m), h = huber(e) / BATCH; d[ia] += h; d[ib] += h; loss += Math.min(0.5 * e * e, Math.abs(e) - 0.5) / BATCH / NK; }
+        for (let i = 0; i < n; i++) { const ia = Math.floor(ks[i] / NE), ib = NP + ks[i] % NE, e = o[ia] + o[ib] - (g[i] - m), h = huber(e) / BATCH; d[ia] += h; d[ib] += h; loss += Math.min(0.5 * e * e, Math.abs(e) - 0.5) / BATCH / n; }
         d[NP + NE] = huber(o[NP + NE] - m / V_SCALE) / BATCH;
         net.backward(acts, d, grad);
       }
@@ -109,9 +114,9 @@ if (!isMainThread) {
   const policyOf = () => { const m = new MLP(SIZES); m.p.set(slow); const j = m.toJSON(4), L = j.layers[j.layers.length - 1]; L.w = L.w.slice(0, (NP + NE) * L.n); L.b = L.b.slice(0, NP + NE); L.m = NP + NE; return j; };
   const t0 = Date.now(), endAt = t0 + minutes * 60000;
   let nextEval = t0 + (base ? Math.min(evalEvery, minutes / 2) * 60000 : 0), evalLeft = [], evalGot = [], recent = [], lastLoss = null, id = 0, stopping = false, live = 0, lastLine = t0;
-  const trainJob = () => { const big = rnd() < 0.25; return { kind: 'train', seed: 2000000 + Math.floor(rnd() * 2e9), lv: rnd() < 0.2 ? 3 + Math.floor(rnd() * 12) : 0, first: rnd() < 0.25, secs: big ? 600 : 300, depth, search: big ? search / 2 : search, eps, ctl: 'net' }; };
+  const trainJob = () => { const big = rnd() < 0.25; return { kind: 'train', seed: 2000000 + Math.floor(rnd() * 2e9), lv: rnd() < 0.2 ? 3 + Math.floor(rnd() * 12) : 0, first: rnd() < 0.25, secs: big ? 600 : 300, depth, tail, search: big ? search / 2 : search, eps, ctl: 'net' }; };
   // (the first exam of a training is sat by the game as it is and by the rule-based controller too: the marks to beat)
-  const startEval = () => { evalGot = []; evalLeft = []; for (const ctl of base ? ['net'] : ['net', 'fixed', 'rules']) for (const style of EVAL_STYLES) for (const seed of EVAL_SEEDS) evalLeft.push({ kind: 'eval', ctl, seed, style, lv: 0, first: false, secs: EVAL_SECS, depth, search: 0, eps: 0 }); evalLeft.n = evalLeft.length; evalLeft.params = Float64Array.from(slow); evalLeft.policy = policyOf(); };
+  const startEval = () => { evalGot = []; evalLeft = []; for (const ctl of base ? ['net'] : ['net', 'fixed', 'rules']) for (const style of EVAL_STYLES) for (const seed of EVAL_SEEDS) evalLeft.push({ kind: 'eval', ctl, seed, style, lv: 0, first: false, secs: EVAL_SECS, depth, tail, search: 0, eps: 0 }); evalLeft.n = evalLeft.length; evalLeft.params = Float64Array.from(slow); evalLeft.policy = policyOf(); };
   const mean = (a, f) => a.reduce((s, r) => s + f(r), 0) / a.length, mark = (a) => +(100 * mean(a, (r) => r.R) / FULL(EVAL_SECS)).toFixed(1);
   const table = (got) => { const by = {}; for (const r of got) (by[r.name] ||= []).push(r); return Object.fromEntries(Object.entries(by).map(([k, a]) => [k, { mark: mark(a), alive: +mean(a, (r) => (r.final === null ? 1 : 0)).toFixed(2), lv: +mean(a, (r) => r.lvEnd).toFixed(1), hits: +mean(a, (r) => r.hits).toFixed(1), moves: +mean(a, (r) => r.moves).toFixed(1), rate: +mean(a, (r) => r.rate).toFixed(2), ease: +mean(a, (r) => r.ease).toFixed(2) }])); };
   const endEval = () => {
@@ -123,7 +128,7 @@ if (!isMainThread) {
     console.log(`\n[${row.t} min] exam ${row.score} (best ${best.toFixed(1)}; as it is ${base.fixed}, rules ${base.rules}) · ` + Object.entries(row.styles).map(([k, s]) => `${k}: ${s.mark} alive ${s.alive} lv ${s.lv} hits ${s.hits} moves ${s.moves}`).join(' · '));
     evalLeft = []; evalGot = []; save(); writeFileSync(`${out}/buffer.json`, JSON.stringify(buf));
   };
-  console.log(`training for ${minutes} min on ${nW} workers · look-ahead ${depth} decisions deep at ${search * 100}% of decisions → ${out}`);
+  console.log(`training for ${minutes} min on ${nW} workers · look-ahead ${depth}+${tail} decisions deep at ${search * 100}% of decisions → ${out}`);
   await new Promise((done) => {
     for (let w = 0; w < nW; w++) {
       const wk = new Worker(fileURLToPath(import.meta.url)); live++;
