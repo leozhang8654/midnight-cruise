@@ -12,6 +12,7 @@ import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, PACE_MAX } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
 import { RL, features, stepTo, capK } from '../../js/dda-rl.js';
+import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
 import { STYLES, C0 } from '../sim/drivers.mjs';
@@ -65,7 +66,8 @@ export class Run {
   // the choice and less by luck. (Off, the driver is drivers.mjs' to the last digit.)
   constructor({ seed, style, lv = 0, first = false, paired = false }) {
     const sk0 = typeof style === 'string' ? STYLES[style] : style;
-    this.tl = new Timeline(); this.ob = new SkillObserver(); this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
+    this.tl = new Timeline(); this.ob = new SkillObserver(); this.rules = new Dda(this.ob, { firstRun: first });      // (the rules run alongside, as in js/dda-rl.js)
+    this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
       first, rate: 1, ease: 0, sent: 0, next: 0, moves: 0,                       // the controller (as DdaRl in js/dda-rl.js)
@@ -106,8 +108,8 @@ export class Run {
         const g = st.g, t = g.gt;
         if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.ez || 0) !== this.ease) && this.sent) this._set(this.rate, this.ease);
         else if (t >= this.next) {
-          this.next = t + RL.DECIDE;
-          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { this.mid = true; return { x: features(this.ob.snapshot(), g, t, this.rate, this.ease), r: this._settle(false), done: false }; }
+          this.next = t + RL.DECIDE; this.rules.decide(t);
+          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { this.mid = true; return { x: features(this.ob.snapshot(), g, t, this.rate, this.ease, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
         }
       }
       this._drive();
@@ -115,7 +117,7 @@ export class Run {
   }
   _set(rate, ease) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (Number.isFinite(ease) && ease !== (g.ez || 0)) this.tl.add('ease', this.T, { e: ease }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
-  act(k) { const [rate, ease] = stepTo(this.rate, this.ease, capK(k, this.st.g)); this.set(rate, ease); }
+  act(k) { const [rate, ease] = stepTo(this.rate, this.ease, capK(k, this.st.g), this.rules.rate, this.rules.ease); this.set(rate, ease); }
   // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure)
   set(rate, ease) {
     if (!this.mid) throw new Error('not at a decision');
