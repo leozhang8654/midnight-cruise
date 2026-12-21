@@ -8,7 +8,7 @@ import { drive } from '../sim/drivers.mjs';
 import { DdaRl, best, values, RL } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 let bad = 0; const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
-const net = new MLP([RL.N_OBS, 32, 32, 9], rng32(5)), P = net.toJSON(6), same = (a, b) => ['final', 'hits', 'lvEnd', 'score', 'rewinds', 'firstOver'].every((k) => a[k] === b[k]);
+const net = new MLP([RL.N_OBS, 32, 32, RL.PACE.length + RL.EASE.length], rng32(5), 3), P = net.toJSON(6), same = (a, b) => ['final', 'hits', 'lvEnd', 'score', 'rewinds', 'firstOver'].every((k) => a[k] === b[k]);
 for (const [style, seed] of [['novice', 1000], ['fumbler', 8919], ['learner', 16838], ['touch', 24757], ['expert', 1000]]) {
   const ob = new SkillObserver(), rl = new DdaRl(ob, P);
   const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => rl.decide(o.g.gt, o.g) }) } });
