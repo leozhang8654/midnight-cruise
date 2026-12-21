@@ -62,7 +62,7 @@ export class SkillObserver {
   _newRun(g) {
     this.run = {
       lane: 0, gtMax: 0, replayTo: -1, lives: g.lives, passed: g.passed, cells: g.cells, nstock: g.nstock,
-      probes: [], attacks: [], last: null, hitGt: -1e9, decideAt: DECIDE_EVERY, lv0: g.lv0 || 0, sug: g.lv0 || 0,
+      probes: [], attacks: [], last: null, hitGt: -1e9, hitTimes: [], ease: 1, decideAt: DECIDE_EVERY, lv0: g.lv0 || 0, sug: g.lv0 || 0,
       hold: 0, pressure: 0, dens: 0, densAt: -1, onLastLifeAt: -1, drive0: this.drive, startGt: g.gt,
       atks: 0, avoided: 0, gainGt: -1e9,
       // for summary(): this run only
@@ -137,6 +137,7 @@ export class SkillObserver {
           const by = e.by ?? 'crash';             // (a crash on the last life carries no cause: it was a vehicle)
           R.hits[by] = (R.hits[by] || 0) + 1;      // (every hit is listed, the replayed ones too; the rating counts each place once)
           R.hitGt = et;
+          if (!replay) R.hitTimes.push(et);
           if (replay) break;
           if (by === 'swipe') this.selfHits++;
           const kind = by === 'hook' ? 'ram' : by === 'heli' ? null : by === 'slam' ? 'slam' : null;
@@ -237,7 +238,12 @@ export class SkillObserver {
     if (R.pressure >= PRESS_HOLD) { R.hold++; if (R.hold === 1) this._note(gt, `压力 ${Math.round(R.pressure)}，建议暂停升级，给一点喘息`); }
     else {
       if (R.hold) this._note(gt, '压力回落，恢复升级');
-      R.hold = 0; R.sug = Math.min(GAME.lvCap, R.sug + pace * DECIDE_EVERY / 60);
+      // however good the driver is on the whole, how they are doing at this level right now counts: one hit in the last minute
+      // halves the pace, two or more stop the climb (the level itself never comes down, and has no ceiling here: the game's
+      // own level runs on past lvCap)
+      const recent = R.hitTimes.filter((t) => gt - t < 60).length, ease = recent >= 2 ? 0 : recent === 1 ? 0.5 : 1;
+      if (ease !== R.ease) this._note(gt, ease === 0 ? `最近一分钟被击中 ${recent} 次，建议先不升级` : ease < 1 ? '最近一分钟被击中 1 次，建议升级放慢一半' : '一分钟没被击中，恢复正常升级');
+      R.ease = ease; R.hold = 0; R.sug += ease * pace * DECIDE_EVERY / 60;
     }
     const d = R.sug - lv;
     if (Math.floor(before) !== Math.floor(R.sug) && Math.abs(d) >= 2) this._note(gt, d > 0 ? `表现超出当前难度，建议 LV ${Math.floor(R.sug)}（现在 ${Math.floor(lv)}）` : `建议放慢到 LV ${Math.floor(R.sug)}（现在 ${Math.floor(lv)}）`);
@@ -276,7 +282,9 @@ export class SkillObserver {
     //   · and how rarely they move into a lane with no way through
     const Ld = tail(this.lead, 60), early = Ld.filter((v) => v > 1).length / Math.max(1, Ld.length), tight = quant(Ld, 0.25);
     parts.planning = Ld.length >= 8 ? Math.round(100 * (0.5 * lin(early, 0.05, 0.3) + 0.35 * lin(tight, 0.1, 0.4) + 0.15 * (1 - lin(this.risky / Math.max(1, this.moves), 0, 0.1)))) : null;
-    parts.stability = this.drive >= 0.5 ? Math.round(100 * Math.exp(-(this.revs + 2 * this.selfHits) / this.drive / 3)) : null;
+    // stability: the share of moves that were slips (a sideswipe counts double). A fast driver makes many moves a minute, so it is
+    // the share that tells, not the count.
+    parts.stability = this.drive >= 0.5 && this.moves >= 10 ? Math.round(100 * (1 - lin((this.revs + 2 * this.selfHits) / this.moves, 0, 0.12))) : null;
     parts.hazard = this.thetaN >= 4 ? Math.round(100 * lin(this.theta, 1.5, 3.5)) : null;
     const N = this.nitro;
     if (N.cellsAfter >= 60 || N.recov.length) {
@@ -287,9 +295,9 @@ export class SkillObserver {
     } else parts.nitro = null;
     // learning: against the ability fitted to everything so far, does the driver do better in the last minute than in the two
     // before it? (difficulty is allowed for, so a driver who stays as good as they were scores 50)
-    const now = this.drive * 60, res = (a, b) => { let r = 0, w = 0, n = 0; for (const [t, ok, d, ww] of this.outs) if (t >= a && t < b) { r += ww * (ok - sig(this.theta - d)); w += ww; if (ww >= 1) n++; } return n >= 5 ? r / w : null; };
-    const late = now >= 150 ? res(now - 60, now + 1) : null, before = late !== null ? res(now - 180, now - 60) : null;
-    parts.learning = late !== null && before !== null ? Math.round(100 * clamp(0.5 + (late - before) * 5, 0, 1)) : null;
+    const now = this.drive * 60, res = (a, b) => { let r = 0, w = 0, n = 0; for (const [t, ok, d, ww] of this.outs) if (t >= a && t < b) { r += ww * (ok - sig(this.theta - d)); w += ww; if (ww >= 1) n++; } return n >= 8 ? r / w : null; };
+    const late = now >= 240 ? res(now - 60, now + 1) : null, before = late !== null ? res(now - 180, now - 60) : null;
+    parts.learning = late !== null && before !== null ? Math.round(100 * clamp(0.5 + (late - before) * 3, 0, 1)) : null;
     let sw = 0, sum = 0; for (const k in WEIGHTS) if (parts[k] !== null) { sw += WEIGHTS[k]; sum += WEIGHTS[k] * parts[k]; }
     const obs = this.react.length + this.lead.length / 2 + Math.min(this.thetaN, 60);
     const confidence = +(1 - Math.exp(-obs / 30)).toFixed(2);
@@ -299,7 +307,7 @@ export class SkillObserver {
     return {
       rating, confidence, pressure: R ? Math.round(R.pressure) : 0, parts,
       reactMs: rm === null ? null : Math.round(rm * 1000), avoidRate: R && R.atks ? +(R.avoided / R.atks).toFixed(3) : null,
-      lv: Math.floor(lv), suggestLv: Math.floor(sug), pace: rating === null || confidence < MIN_CONF ? 60 / GAME.lvEvery : +paceFor(rating).toFixed(2),
+      lv: Math.floor(lv), suggestLv: Math.floor(sug), pace: +((rating === null || confidence < MIN_CONF ? 60 / GAME.lvEvery : paceFor(rating)) * (R ? R.ease : 1)).toFixed(2),
       trend: sug - lv > 0.5 ? 1 : sug - lv < -0.5 ? -1 : 0, holding: R ? R.hold > 0 : false, nextDecide: R ? Math.max(0, R.decideAt - R.gtMax) : null,
       // the driver's way of playing (a minute, and per burst): not part of the rating, but it explains their moves
       style: { cellsPerMin: this.drive > 0.2 ? Math.round(this.style.cells / this.drive) : null, nearsPerMin: this.drive > 0.2 ? +(this.style.nears / this.drive).toFixed(1) : null, smashesPerBurst: this.nitro.fired ? +(this.style.smashes / this.nitro.fired).toFixed(1) : null },
