@@ -29,3 +29,6 @@ press/*
 
 # test bench output (tools/sim/bench.mjs): regenerate, never committed
 tools/sim/results/
+
+# learned difficulty: training output (tools/rl/train.mjs): regenerate, never committed
+tools/rl/out/
