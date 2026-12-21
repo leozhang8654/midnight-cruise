@@ -545,13 +545,12 @@ export class GameView {
       const bob = Math.sin(T * 5.0) * 0.08;
       for (const c of G.cells) this.glow(c.x, 0.95 + bob, cz - c.dz, 0.36, 0, 0, 0, 0.5, 0, CELL, 4, 1.9 * c.fade);
       // ── the spare tape: the cassette unit hangs over its lane, swinging a little so its faces catch the light, its reels turning;
-      //    under it a turning seal of light on the road, over it a thin beam. Far off it is drawn larger and higher, a beacon over the
-      //    traffic, and comes down to its real size as we reach it (on the screen it only ever grows) ──
+      //    under it a turning seal of light on the road, over it a beam, so its place is seen from far off ──
       const tp = G.tape;
       if (tp) {
-        const z = cz - tp.dz, f = tp.fade, k = 1.3 + 0.035 * Math.min(90, Math.max(0, tp.dz)), y = 0.95 + 0.74 * k + Math.sin(T * 3.1) * 0.1;
+        const z = cz - tp.dz, f = tp.fade, k = 1.05, y = 1.7 + Math.sin(T * 3.1) * 0.1;
         this.glow(tp.x, 0.04, z, 1.8, 0, 0, 0, 0, 1.8, CYAN, 12, 0.9 * f);
-        this.glow(tp.x, y + 0.8 * k + 3.0, z - 0.1, 0.4, 0, 0, 0, -3.0, 0, CYAN, 8, 0.45 * f);
+        this.glow(tp.x, y + 0.9 + 3.6, z - 0.1, 0.45, 0, 0, 0, -3.6, 0, CYAN, 8, 0.55 * f);
         this.sprite(tp.x, y, z - 0.4, 2.6 * k, TAPE, 0.14 * f);
         this.tape.place(tp.x, y, z, 0.42 * Math.sin(T * 1.25), 0.12 + 0.05 * Math.sin(T * 1.9 + 1.0), 0.04 * Math.sin(T * 1.6), k, f, T * 2.4);
       }
