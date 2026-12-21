@@ -195,7 +195,7 @@ export class Telemetry {
     const ask = document.createElement('div');
     ask.className = 'rs-ask'; ask.id = 'rs-ask'; ask.hidden = true;
     ask.innerHTML = `<div class="ask-q" data-q="1"><p class="ask-cap" id="ask-cap1">HOW WAS THE DIFFICULTY?</p><div class="ask-row" role="group" aria-labelledby="ask-cap1">${DIFFICULTY.map((t, i) => `<button type="button" class="ask-b" data-v="${i + 1}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
-      + `<div class="ask-q" data-q="2" hidden><p class="ask-cap" id="ask-cap2">NEXT RUN? <small>OPTIONAL</small></p><div class="ask-row" role="group" aria-labelledby="ask-cap2">${NEXT.map(([v, t], i) => `<button type="button" class="ask-b" data-n="${v}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
+      + `<div class="ask-q" data-q="2" hidden><p class="ask-cap" id="ask-cap2">WHAT ABOUT THE NEXT RUN? <small>OPTIONAL</small></p><div class="ask-row" role="group" aria-labelledby="ask-cap2">${NEXT.map(([v, t], i) => `<button type="button" class="ask-b" data-n="${v}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
       + `<p class="ask-thanks" hidden>THANKS · IT HELPS TUNE THE CHASE</p>`
       + `<p class="ask-note" hidden>Anonymous run stats help tune the difficulty. <a href="https://leozhang8654.github.io/midnight-cruise/privacy.html" target="_blank" rel="noopener">Privacy</a> · turn off in SETTINGS → DATA</p>`;
     card.insertBefore(ask, btns);
@@ -241,6 +241,7 @@ export class Telemetry {
     this._key = key; this.shown = R;
     E.ask.hidden = !(R && (R.ask || R.notice));
     if (E.ask.hidden) return;
+    E.ask.dataset.mode = R.ask && R.next === null ? 'q' : R.ask ? 'done' : 'note';      // (a question that is up is lit: see .rs-ask in the css)
     E.note.hidden = !R.notice;
     E.q1.hidden = !R.ask || R.difficulty !== null;
     E.q2.hidden = !R.ask || R.difficulty === null || R.next !== null;

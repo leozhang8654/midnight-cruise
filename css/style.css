@@ -416,24 +416,32 @@ body.touch .ov-keys { display: none; }
   #gpops { top: 332px; } .ch-hit { letter-spacing: .04em; }
 }
 
-/* the difficulty question on the results screen (js/telemetry.js), and DATA in the settings */
+/* the difficulty question on the results screen (js/telemetry.js), and DATA in the settings.
+   While a question is up (data-mode="q") it is a lit band across the card, so it is not missed; it can still be ignored. */
 .rs-ask { grid-area: ask; display: grid; justify-items: center; gap: 6px; text-align: center; }
 .rs-ask[hidden], .rs-ask [hidden] { display: none; }
-.ask-q { display: grid; justify-items: center; gap: 6px; }
-.ask-cap { margin: 0; font-size: 12px; letter-spacing: .3em; color: var(--cyan); }
-.ask-cap small { font-size: 10px; letter-spacing: .2em; color: #9f93c6; }
-.ask-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.ask-b { min-height: 40px; padding: 0 .9em; display: inline-flex; align-items: center; gap: .5em; border-radius: 6px; border: 1px solid rgba(244, 238, 255, .28);
-  background: rgba(10, 4, 22, .55); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: .12em; cursor: pointer; }
-.ask-b:hover { border-color: var(--cyan); color: #fff; box-shadow: 0 0 10px rgba(62, 244, 255, .35); }
-.ask-b:active { transform: translateY(1px); background: rgba(62, 244, 255, .12); }
-.ask-b kbd { font-size: 11px; opacity: .6; }
-.ask-thanks { margin: 0; font-size: 12px; letter-spacing: .25em; color: var(--acid); }
+.rs-ask[data-mode="q"] { justify-items: stretch; padding: clamp(8px, 1.5vh, 14px) clamp(10px, 1.6vw, 18px) clamp(9px, 1.6vh, 15px); border-radius: 12px; border: 1.5px solid var(--cyan);
+  background: linear-gradient(180deg, rgba(62, 244, 255, .16), rgba(138, 92, 255, .12)); box-shadow: 0 0 22px rgba(62, 244, 255, .35), inset 0 0 18px rgba(62, 244, 255, .1); animation: ask-glow 1.8s ease-in-out infinite; }
+@keyframes ask-glow { 50% { box-shadow: 0 0 34px rgba(62, 244, 255, .7), inset 0 0 22px rgba(62, 244, 255, .2); border-color: #c9fbff; } }
+@media (prefers-reduced-motion: reduce) { .rs-ask[data-mode="q"] { animation: none; } }
+.ask-q { display: grid; justify-items: stretch; gap: clamp(6px, 1.1vh, 10px); }
+.ask-cap { margin: 0; font-weight: 700; font-style: italic; font-size: clamp(16px, 2.9vh, 23px); letter-spacing: .16em; line-height: 1.1; color: #fff; text-shadow: 0 0 12px rgba(62, 244, 255, .9); }
+.ask-cap::before { content: "?"; display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; margin-right: .55em; border-radius: 50%; font-style: normal; color: #06121a; background: var(--cyan); text-shadow: none; box-shadow: 0 0 10px var(--cyan); }
+.ask-cap small { display: inline-block; margin-left: .7em; font-style: normal; font-weight: 600; font-size: .5em; letter-spacing: .2em; color: #bfe9f0; text-shadow: none; vertical-align: middle; }
+.ask-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: clamp(5px, .8vw, 10px); }
+.ask-b { --c: var(--cyan); min-height: clamp(42px, 6.4vh, 52px); min-width: 0; padding: 0 .5em; display: inline-flex; align-items: center; justify-content: center; gap: .6em; border-radius: 8px; border: 1.5px solid var(--c);
+  background: rgba(8, 3, 20, .72); color: #fff; font: inherit; font-weight: 700; font-size: clamp(12px, 1.9vh, 15px); letter-spacing: .12em; line-height: 1.1; cursor: pointer; box-shadow: inset 0 -3px 0 var(--c); }
+.ask-b[data-v="1"], .ask-b[data-n="easier"] { --c: #3ef4ff; } .ask-b[data-v="2"] { --c: #6dffb4; } .ask-b[data-v="3"], .ask-b[data-n="same"] { --c: #b8ff2e; } .ask-b[data-v="4"] { --c: #ffb347; } .ask-b[data-v="5"], .ask-b[data-n="harder"] { --c: #ff4f7e; }
+.ask-b:hover, .ask-b:focus-visible { background: var(--c); color: #0a0416; box-shadow: 0 0 16px var(--c); }
+.ask-b:active { transform: translateY(1px); }
+.ask-b kbd { font-family: "Chakra Petch", sans-serif; font-weight: 700; font-size: .72em; letter-spacing: 0; padding: .15em .5em; border-radius: 4px; color: #1a1030; background: linear-gradient(180deg, #fff, #c9c3de); }
+.ask-thanks { margin: 0; font-weight: 700; font-size: 13px; letter-spacing: .25em; color: var(--acid); text-shadow: 0 0 8px rgba(184, 255, 46, .5); }
 .ask-note { margin: 0; font-size: 11px; line-height: 1.4; color: #9f93c6; }
+.rs-ask[data-mode="q"] .ask-note { color: #cfe6ea; }
 .ask-note a { color: var(--cyan); }
 .data { display: grid; gap: 4px; }
 .data-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #share[aria-pressed="true"] .auto-led { background: var(--acid); box-shadow: 0 0 7px var(--acid); }
 #forget:disabled { opacity: .45; cursor: default; }
-@media (max-width: 640px) { .ask-b { min-height: 38px; padding: 0 .6em; font-size: 11px; letter-spacing: .06em; } .ask-b kbd { display: none; } }
-@media (max-height: 520px) and (min-width: 641px) { .ask-b { min-height: 34px; font-size: 11px; } .ask-note { display: none; } }
+@media (max-width: 640px) { .rs-ask[data-mode="q"] { padding: 8px 8px 9px; } .ask-cap { font-size: 15px; letter-spacing: .1em; } .ask-b { min-height: 44px; padding: 0 2px; font-size: 10.5px; letter-spacing: .04em; } .ask-b kbd { display: none; } .ask-row { gap: 4px; } }
+@media (max-height: 520px) and (min-width: 641px) { .rs-ask[data-mode="q"] { padding: 5px 8px 6px; } .ask-q { gap: 4px; } .ask-cap { font-size: 13px; } .ask-b { min-height: 34px; font-size: 10.5px; letter-spacing: .04em; box-shadow: inset 0 -2px 0 var(--c); } .ask-b kbd { display: none; } .ask-note { display: none; } }
