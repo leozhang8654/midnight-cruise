@@ -1,6 +1,7 @@
 // The game layer and the highway scenery, drawn into the world scene (so they pass through the same VHS finish):
 //  · vehicles — faceted bodies after the vehicle studies, instanced (js/vehicles.js): traffic, taxis, the police
 //  · helicopter — one lofted body with blurred rotor discs (js/heli.js), from three stars
+//  · spare tape — the cassette unit that waits on the road to be picked up (js/tape.js)
 //  · solids   — instanced neon-edged boxes: trailers, pylons, gantries, debris
 //  · glows    — instanced additive quads: lights, energy cells, the grappler's net,
 //               the grappler and searchlight warnings, beams, tracer fire
@@ -12,6 +13,7 @@ import { GAME, ROAD } from './cue.js';
 import { T_VAN, T_TRUCK, T_TAXI, T_BLOCK, T_WEAVE } from './game.js';
 import { Vehicles } from './vehicles.js';
 import { Heli, HELI } from './heli.js';
+import { Tape } from './tape.js';
 import { hash1, lerp, smooth } from './util.js';
 import { ROAD_U, ROAD_GLSL } from './road.js';
 
@@ -138,24 +140,9 @@ function makeGlows() {
           vec2 p = q * 1.35; float ch = 0.0;
           for (int k = 0; k < 2; k++) { float x = p.x + 0.42 - float(k) * 0.62; float d = abs(x - (0.34 - abs(p.y) * 0.62)); ch += smoothstep(0.14, 0.06, d) * step(abs(p.y), 0.56); }
           a = ring + ch * step(r, 0.74) + exp(-r * r * 3.0) * 0.25;
-        } else if (t > 14.5) {                       // 15 · a video cassette: the shell, its label line, the window and two reels turning
-          vec2 p = vec2(q.x * 1.56, q.y);
-          vec2 bd = abs(p) - vec2(1.42, 0.86); float box = max(bd.x, bd.y);
-          float body = smoothstep(0.0, -0.05, box), edge = smoothstep(0.12, 0.05, abs(box + 0.07));
-          float lab = smoothstep(0.05, 0.02, abs(p.y - 0.44)) * step(abs(p.x), 1.2), reels = 0.0;
-          for (int k = 0; k < 2; k++) {
-            vec2 c = p - vec2(k == 0 ? -0.64 : 0.64, -0.14); float r = length(c), an = atan(c.y, c.x);
-            reels += smoothstep(0.07, 0.03, abs(r - 0.36)) + smoothstep(0.16, 0.1, r) + step(r, 0.32) * smoothstep(0.35, 0.1, abs(sin(an * 1.5 + uT * 3.0))) * 0.45;
-          }
-          float win = smoothstep(0.04, 0.015, abs(max(abs(p.x) - 0.2, abs(p.y + 0.14) - 0.22)));
-          a = body * (0.07 + edge * 1.3 + lab * 0.8 + reels * 1.1 + win * 0.6);
         } else if (t > 13.5) {                       // 14 · a sparkle: a four-point star that twinkles (seed)
           vec2 p = abs(q); float tw = 0.55 + 0.45 * sin(uT * 9.0 + vM.z * 40.0);
           a = (exp(-p.x * 26.0) * exp(-p.y * 3.2) + exp(-p.y * 26.0) * exp(-p.x * 3.2) + exp(-dot(q, q) * 30.0)) * tw;
-        } else if (t > 12.5) {                       // 13 · rays of light turning about the centre, behind a pickup
-          float r = length(q), an = atan(q.y, q.x);
-          float rays = pow(abs(sin(an * 4.0 + uT * 0.45)), 10.0) * 0.8 + pow(abs(sin(an * 6.0 - uT * 0.3 + 1.3)), 16.0) * 0.5;
-          a = rays * smoothstep(1.0, 0.25, r) * smoothstep(0.08, 0.3, r) + exp(-r * r * 5.0) * 0.55;
         } else if (t > 11.5) {                       // 12 · a seal of light turning on the road: two rings, a ring of dashes, eight spokes
           float r = length(q), an = atan(q.y, q.x);
           float outer = smoothstep(0.05, 0.015, abs(r - 0.92)), inner = smoothstep(0.04, 0.012, abs(r - 0.56));
@@ -338,8 +325,8 @@ const hopAt = (t, h = 6) => Math.max(0, h * t - 10 * t * t) + Math.max(0, 2 * (t
 
 export class GameView {
   constructor() {
-    this.solids = makeSolids(); this.glows = makeGlows(); this.skyline = makeSkyline(); this.veh = new Vehicles(); this.heli = new Heli(this.veh.u);
-    this.group = new THREE.Group(); this.group.add(this.skyline, this.solids, this.veh.group, this.heli.group, this.glows);
+    this.solids = makeSolids(); this.glows = makeGlows(); this.skyline = makeSkyline(); this.veh = new Vehicles(); this.heli = new Heli(this.veh.u); this.tape = new Tape(this.veh.u);
+    this.group = new THREE.Group(); this.group.add(this.skyline, this.solids, this.veh.group, this.heli.group, this.tape.group, this.glows);
     this.nb = 0; this.ng = 0;
     this.ads = ADS.map(adTexture);
     this.boards = BB.map(() => { const m = makePanel(21.3, 9, this.ads[0]); this.group.add(m); return m; });
@@ -449,7 +436,7 @@ export class GameView {
     this.nb = 0; this.ng = 0;
     const P = s.pal, T = s.T, G = s.game, L = ROAD.lane, R = ROAD.rail;
     const edge = P.gridAlt, edge2 = P.post2;
-    this.veh.begin(P, T); this.heli.group.visible = false;
+    this.veh.begin(P, T); this.heli.group.visible = false; this.tape.group.visible = false;
     const pos = s.road.pos, sc = s.scenery ?? 1;
 
     // ── scenery: the city ahead ──
@@ -557,14 +544,16 @@ export class GameView {
       // ── energy cells ──
       const bob = Math.sin(T * 5.0) * 0.08;
       for (const c of G.cells) this.glow(c.x, 0.95 + bob, cz - c.dz, 0.36, 0, 0, 0, 0.5, 0, CELL, 4, 1.9 * c.fade);
-      // ── the spare tape: a cassette standing over its lane on a turning seal of light, rays behind it and a beam, so it is seen from far off ──
+      // ── the spare tape: the cassette unit hangs over its lane, swinging a little so its faces catch the light, its reels turning;
+      //    under it a turning seal of light on the road, over it a thin beam. Far off it is drawn larger and higher, a beacon over the
+      //    traffic, and comes down to its real size as we reach it (on the screen it only ever grows) ──
       const tp = G.tape;
       if (tp) {
-        const z = cz - tp.dz, f = tp.fade, y = 1.5 + Math.sin(T * 3.1) * 0.1;
-        this.glow(tp.x, 0.04, z, 1.8, 0, 0, 0, 0, 1.8, CYAN, 12, 1.0 * f);
-        this.glow(tp.x, 4.6, z, 0.55, 0, 0, 0, -4.6, 0, CYAN, 8, 0.6 * f);
-        this.glow(tp.x, y, z - 0.05, 2.6, 0, 0, 0, 2.6, 0, CYAN, 13, 0.3 * f);
-        this.glow(tp.x, y, z, 1.25, 0, 0, 0, 0.8, 0, TAPE, 15, (1.0 + 0.15 * Math.sin(T * 7.0)) * f);
+        const z = cz - tp.dz, f = tp.fade, k = 1.3 + 0.035 * Math.min(90, Math.max(0, tp.dz)), y = 0.95 + 0.74 * k + Math.sin(T * 3.1) * 0.1;
+        this.glow(tp.x, 0.04, z, 1.8, 0, 0, 0, 0, 1.8, CYAN, 12, 0.9 * f);
+        this.glow(tp.x, y + 0.8 * k + 3.0, z - 0.1, 0.4, 0, 0, 0, -3.0, 0, CYAN, 8, 0.45 * f);
+        this.sprite(tp.x, y, z - 0.4, 2.6 * k, TAPE, 0.14 * f);
+        this.tape.place(tp.x, y, z, 0.42 * Math.sin(T * 1.25), 0.12 + 0.05 * Math.sin(T * 1.9 + 1.0), 0.04 * Math.sin(T * 1.6), k, f, T * 2.4);
       }
       // ── the police ──
       const pol = G.pol;
