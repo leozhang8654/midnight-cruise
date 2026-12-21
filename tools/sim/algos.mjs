@@ -6,6 +6,8 @@
 import { SkillObserver } from '../../js/skill.js';
 import { GAME } from '../../js/cue.js';
 import { Dda } from '../../js/dda.js';
+import { DdaRl } from '../../js/dda-rl.js';
+import { POLICY } from '../../js/dda-policy.js';
 
 export const ALGOS = {
   // the game as it is: one level every 20 seconds, whoever drives
@@ -51,6 +53,18 @@ export const ALGOS = {
         every: 1,
         sample: (tl, T) => ob.sample(tl, T),
         decide: ({ t, g }) => { if (t >= 60 && r60 === null) r60 = ob.snapshot().rating; return dda.decide(g.gt); },
+        result: () => { const s = ob.snapshot(); return { rating60: r60, rating: s.rating, confidence: s.confidence }; },
+      };
+    },
+  },  // the learned controller (js/dda-rl.js with the network in js/dda-policy.js), exactly as it runs in the browser with ?dda=2
+  rl: {
+    note: '强化学习的动态难度（js/dda-rl.js，?dda=2）',
+    create: () => {
+      const ob = new SkillObserver(), rl = new DdaRl(ob, POLICY); let r60 = null;
+      return {
+        every: 1,
+        sample: (tl, T) => ob.sample(tl, T),
+        decide: ({ t, g }) => { if (t >= 60 && r60 === null) r60 = ob.snapshot().rating; return rl.decide(g.gt, g); },
         result: () => { const s = ob.snapshot(); return { rating60: r60, rating: s.rating, confidence: s.confidence }; },
       };
     },
