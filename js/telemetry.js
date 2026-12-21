@@ -154,12 +154,14 @@ export class Telemetry {
       run_index: R.idx, gap_s: R.gap, start_lv: R.lv0, end_lv: g.lvN | 0, duration_s: r1(g.gt), score: Math.floor(g.score), end_cause: R.cause,
       rewinds: R.rewinds, overs: R.overs, lives_left: g.lives,
       survey_shown: R.ask ? 1 : 0, difficulty: R.difficulty, next_pref: R.next,
-      stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph) },
+      stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph),
+        tapes_out: g.tpN ?? null, tapes_got: g.tpGot ?? null, tapes_left: R.tapes ?? null },      // spare tapes: put on the road, picked up, unused at the end
       metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: window.MC && MC.dda ? MC.dda.log() : null,
     };
     // keep it small: the timeline goes first if it has to
     if (JSON.stringify(rec).length > MAX_BYTES) rec.timeline = null;
     if (JSON.stringify(rec).length > MAX_BYTES) rec.metrics = null;
+    if (JSON.stringify(rec).length > MAX_BYTES) rec.dda_log = null;
     return rec;
   }
 
@@ -195,7 +197,7 @@ export class Telemetry {
     const ask = document.createElement('div');
     ask.className = 'rs-ask'; ask.id = 'rs-ask'; ask.hidden = true;
     ask.innerHTML = `<div class="ask-q" data-q="1"><p class="ask-cap" id="ask-cap1">HOW WAS THE DIFFICULTY?</p><div class="ask-row" role="group" aria-labelledby="ask-cap1">${DIFFICULTY.map((t, i) => `<button type="button" class="ask-b" data-v="${i + 1}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
-      + `<div class="ask-q" data-q="2" hidden><p class="ask-cap" id="ask-cap2">NEXT RUN? <small>OPTIONAL</small></p><div class="ask-row" role="group" aria-labelledby="ask-cap2">${NEXT.map(([v, t], i) => `<button type="button" class="ask-b" data-n="${v}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
+      + `<div class="ask-q" data-q="2" hidden><p class="ask-cap" id="ask-cap2">WHAT ABOUT THE NEXT RUN? <small>OPTIONAL</small></p><div class="ask-row" role="group" aria-labelledby="ask-cap2">${NEXT.map(([v, t], i) => `<button type="button" class="ask-b" data-n="${v}"><kbd>${i + 1}</kbd>${t}</button>`).join('')}</div></div>`
       + `<p class="ask-thanks" hidden>THANKS · IT HELPS TUNE THE CHASE</p>`
       + `<p class="ask-note" hidden>Anonymous run stats help tune the difficulty. <a href="https://leozhang8654.github.io/midnight-cruise/privacy.html" target="_blank" rel="noopener">Privacy</a> · turn off in SETTINGS → DATA</p>`;
     card.insertBefore(ask, btns);
@@ -241,6 +243,7 @@ export class Telemetry {
     this._key = key; this.shown = R;
     E.ask.hidden = !(R && (R.ask || R.notice));
     if (E.ask.hidden) return;
+    E.ask.dataset.mode = R.ask && R.next === null ? 'q' : R.ask ? 'done' : 'note';      // (a question that is up is lit: see .rs-ask in the css)
     E.note.hidden = !R.notice;
     E.q1.hidden = !R.ask || R.difficulty !== null;
     E.q2.hidden = !R.ask || R.difficulty === null || R.next !== null;
