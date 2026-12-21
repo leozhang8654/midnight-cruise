@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { CINE, IGNITION, SKIP_FF, REWIND, TURBO, ENV_XFADE, THROTTLE, AUTO_ENV, ROAD, LANE_FEEL, GAME, SEED } from './cue.js';
 import { smooth, easeInOutCubic, lerp } from './util.js';
-import { freshGame, copyGame, stepGame, gameBase, P_TAIL } from './game.js';
+import { freshGame, copyGame, stepGame, gameBase, setPace, P_TAIL } from './game.js';
 
 export const SIM_HZ = 240;
 export const DT = 1 / SIM_HZ;
@@ -296,6 +296,11 @@ export class Timeline {
         // VCR pause: the game clock stops and the car coasts to a halt; scene time (and the music) carry on
         const on = e.on ? 1 : 0;
         if (cruise && st.run > 0 && !st.over && T >= st.hold && on !== st.paused) { st.paused = on; if (on) this._endNitro(T); this._gev.push({ t: T, k: 'pause', on }); }
+      }
+      else if (e.type === 'pace') {
+        // a difficulty algorithm: the threat level climbs at `rate` × the usual pace from here on (0 holds it; it never comes down).
+        // Attacks already warned of keep the timing they were warned with. A rewind restores the pace with the rest of the game.
+        if (cruise && st.run > 0 && !st.over) { setPace(st.g, e.rate); this._gev.push({ t: T, k: 'pace', r: st.g.lvR }); }
       }
       else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T); }
     }

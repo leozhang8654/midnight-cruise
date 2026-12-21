@@ -3,9 +3,11 @@
 A Cloudflare Worker (`worker.js`) with a D1 database (`schema.sql`) that receives one summary per run from the game
 (`js/telemetry.js`). Free tier: 100,000 requests and 100,000 rows written a day, 5 GB stored — far more than the game needs.
 
-Until it is deployed and its address is put in `ENDPOINT` in `js/telemetry.js`, the game sends nothing.
+Deployed at `https://mc-stats.midnight-cruise-1986.workers.dev` (the `ENDPOINT` in `js/telemetry.js`). With `ENDPOINT` empty, and always on localhost, the game sends nothing.
 
-## Deploy (once)
+To deploy a change, run `npx wrangler deploy` from a copy of this folder named `midnight-cruise-1986` (wrangler can take the account's workers.dev subdomain from the folder name when it has to register one).
+
+## Deploy from scratch (a new account)
 
 1. Make a free account at <https://dash.cloudflare.com/sign-up>.
 2. In this folder:

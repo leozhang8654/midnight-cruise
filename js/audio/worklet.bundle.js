@@ -864,7 +864,14 @@
   }
   var clamp2 = (x, a, b) => x < a ? a : x > b ? b : x;
   var ramp = (r, lv, up) => up ? Math.min(r[1], r[0] + r[2] * lv) : Math.max(r[1], r[0] - r[2] * lv);
-  var lvOf = (g) => (g.lv0 || 0) + g.gt / GAME.lvEvery;
+  var lvOf = (g) => g.lvR === void 0 ? (g.lv0 || 0) + g.gt / GAME.lvEvery : g.lvB + (g.gt - g.lvT) * g.lvR / GAME.lvEvery;
+  var PACE_MAX = 4;
+  function setPace(g, rate) {
+    const lv = lvOf(g);
+    g.lvB = lv;
+    g.lvT = g.gt;
+    g.lvR = Math.max(0, Math.min(PACE_MAX, +rate || 0));
+  }
   var reactAt = (lv) => ramp(GAME.react, lv);
   var blinkAt = (lv) => ramp(GAME.sigBlink, lv);
   var moveAt = (lv) => ramp(GAME.sigMove, lv);
@@ -902,6 +909,9 @@
       rs: seed | 0,
       gt: 0,
       gd: 0,
+      lvB: lv0,
+      lvT: 0,
+      lvR: 1,
       veh: new Float64Array(NV * VF),
       cel: new Float64Array(NC * CF),
       nid: 1,
@@ -2652,6 +2662,11 @@
             st.paused = on;
             if (on) this._endNitro(T);
             this._gev.push({ t: T, k: "pause", on });
+          }
+        } else if (e.type === "pace") {
+          if (cruise && st.run > 0 && !st.over) {
+            setPace(st.g, e.rate);
+            this._gev.push({ t: T, k: "pace", r: st.g.lvR });
           }
         } else if (e.type === "revive") {
           if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T);

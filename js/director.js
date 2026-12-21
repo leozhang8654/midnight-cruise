@@ -83,7 +83,7 @@ export function visualTime(T, ph, tb, reduced, tl) {
 export const CHAIN_NAME = ['TRIPLE SMASH', 'RAMPAGE', 'WRECKING BALL', 'UNSTOPPABLE', 'JUGGERNAUT', 'MIDNIGHT LEGEND'];
 export const chainTier = (n) => { let k = -1; for (let i = 0; i < GAME.chainTier.length; i++) if (n >= GAME.chainTier[i]) k = i; return k; };
 const STAR_NEW = { 2: 'ROADBLOCKS', 3: 'HELICOPTER', 4: 'INTERCEPTOR', 5: 'ALL UNITS' };
-const POP = {
+const POP = {      // (police attacks get no text: the picture itself warns of them)
   run: () => ['POLICE! PULL OVER', 'bad'], go: () => ['FLOOR IT', 'good'],
   near: (e) => [`CLOSE CALL +${e.pts}`, 'good'], gear: (e) => [`GEAR ${e.n}`, 'info'],
   star: (e) => (e.up ? [`WANTED ${'★'.repeat(e.n)}${STAR_NEW[e.n] ? ' · ' + STAR_NEW[e.n] : ''}`, 'bad'] : [`HEAT DOWN ${'★'.repeat(e.n)}`, 'good']),
@@ -91,12 +91,9 @@ const POP = {
   stumble: (e) => [(e.by === 'hook' ? 'HOOKED' : e.by === 'ram' ? 'RAMMED' : e.by === 'heli' ? 'HIT FROM THE AIR' : e.by === 'slam' ? 'SLAMMED' : e.by === 'crash' ? 'CRASH' : 'SIDESWIPE') + ' · ONE LIFE LEFT', 'bad'],
   shake: () => ['SHOOK THEM OFF · TWO LIVES', 'good'],
   nuse: (e) => [`NITRO ${e.n}/${GAME.nitroClear} TO COOL THE HEAT`, 'info'], clear: () => ['HEAT COOLED', 'good'],
-  ramwarn: () => ['GRAPPLER BEHIND · CHANGE LANE', 'bad'],
-  lock: (e) => [e.pat === H_WALK ? (e.b > 0 ? 'BARRAGE LEFT → RIGHT · SLIP IN BEHIND IT' : 'BARRAGE RIGHT → LEFT · SLIP IN BEHIND IT') : e.pat === H_TWIN ? 'TWIN SEARCHLIGHTS · TAKE THE DARK LANE' : 'SEARCHLIGHT LOCK · CHANGE LANE', 'bad'],
-  icwarn: (e) => [`INTERCEPTOR COMING UP ON YOUR ${e.side < 0 ? 'LEFT' : 'RIGHT'}`, 'bad'], ictell: (e) => [`INTERCEPTOR CUTTING IN · GO ${e.side < 0 ? 'RIGHT' : 'LEFT'}`, 'bad'],
-  mirror: () => ['CRUISER CUTTING YOU OFF', 'bad'], pincer: () => ['PINCER', 'bad'], dodge: (e) => [`DODGED +${e.pts}`, 'good'],
+  dodge: (e) => [`DODGED +${e.pts}`, 'good'],
   charge: (e) => [e.l < 2 ? 'NITRO CHARGED · FIRE IT TO SHAKE THEM OFF' : `NITRO CHARGED ×${e.n}`, 'good'], nitro: () => ['NITRO BOOST', 'hot'],
-  tapeout: () => ['SPARE TAPE AHEAD', 'info'], tape: (e) => [`SPARE TAPE · ${e.n} OF ${GAME.tapesMax}`, 'good'],
+  tape: (e) => [`SPARE TAPE · ${e.n} OF ${GAME.tapesMax}`, 'good'],
   draft: () => ['SLIPSTREAM', 'info'], revive: (e) => [e.l < 2 ? 'REWOUND · ONE LIFE LEFT' : 'REWOUND', 'info'], shove: (e) => [e.ic ? 'INTERCEPTOR SMASHED OFF THE ROAD' : 'POLICE KNOCKED BACK', 'hot'],
   outrun: (e) => [e.who === 'ic' ? 'INTERCEPTOR LEFT BEHIND' : 'GRAPPLER OUTRUN', 'good'],
 };

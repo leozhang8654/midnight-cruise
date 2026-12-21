@@ -15,6 +15,6 @@ KEEP_DAYS = "365"
 [[d1_databases]]
 binding = "DB"
 database_name = "mc-stats"
-database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+database_id = "ab7af62d-e3ea-41a3-b3fc-7cddc69f0931"
 
 # EXPORT_TOKEN (for GET /v1/export) is a secret:  npx wrangler secret put EXPORT_TOKEN

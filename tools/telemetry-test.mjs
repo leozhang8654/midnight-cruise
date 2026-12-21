@@ -1,6 +1,7 @@
 // Browser test of the run statistics (js/telemetry.js) against a stand-in collector on localhost:8099:
 // the one-time notice, the difficulty question (keys and clicks), the summary that is sent, sharing off, delete.
 // Needs the dev server:  python3 tools/serve.py   then   node tools/telemetry-test.mjs
+// MC_URL=http://localhost:8086/docs/index.html tests the built page.
 // The car is left to drive straight on (?seed=7) until the traffic or the police end the run.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -26,7 +27,7 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
 const p = await ctx.newPage();
 p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text().slice(0, 240)); });
 p.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
-const open = async (q) => { await p.goto('http://localhost:8086/?seed=7&tier=4&collect=http://localhost:8099' + q); await p.waitForFunction(() => window.__ready === true, null, { timeout: 90000 }); };
+const open = async (q) => { await p.goto((process.env.MC_URL || 'http://localhost:8086/') + '?seed=7&tier=4&collect=http://localhost:8099' + q); await p.waitForFunction(() => window.__ready === true, null, { timeout: 90000 }); };
 const st = () => p.evaluate(() => { const t = MC.tl, s = t.stateAt(t.frontier()), a = document.getElementById('rs-ask'), v = (sel) => { const e = a.querySelector(sel); return !!e && !e.hidden && !a.hidden; };
   return { over: s.over, gt: s.g.gt, panel: !document.getElementById('over').hidden, ask: !a.hidden, q1: v('[data-q="1"]'), q2: v('[data-q="2"]'), thanks: v('.ask-thanks'), note: v('.ask-note'), queue: MC.telemetry.queue().length, pid: localStorage.getItem('mc86.pid') }; });
 // play one run: start, skip the intro, wait for the results screen
