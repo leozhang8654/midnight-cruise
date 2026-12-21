@@ -60,6 +60,7 @@ if (r) {
   ok('the answers travel with the run', s.gt < 10 || (r.survey_shown === 1 && r.difficulty === 3 && r.next_pref === 'harder'), `${r.difficulty} ${r.next_pref}`);
   ok('the skill observer\'s summary of the same run rides along', !!r.metrics && Array.isArray(r.timeline) && Math.abs(r.metrics.secs - r.duration_s) < 2, JSON.stringify(r.metrics).slice(0, 160));
   ok('spare tapes are counted', r.stats && Number.isInteger(r.stats.tapes_out) && Number.isInteger(r.stats.tapes_got) && Number.isInteger(r.stats.tapes_left), JSON.stringify(r.stats));
+  ok('hits are timed; no difficulty controller: no knob changes, no network named', Array.isArray(r.stats.hit_t) && r.stats.hit_t.length >= 1 && r.stats.hit_t.every((t) => t >= 0 && t <= r.duration_s + 0.2) && Array.isArray(r.stats.rewind_t) && r.stats.rewind_t.length === r.rewinds && r.stats.knobs === null && r.stats.policy === null && r.dda_log === null, JSON.stringify([r.stats.hit_t, r.stats.rewind_t, r.stats.knobs, r.stats.policy]));
   ok('frame rate recorded', r.fps_avg > 0 && r.fps_p5 > 0, `${r.fps_avg} / ${r.fps_p5}`);
   ok('nothing outside the game: no clock time, no user agent, no screen size', !('t' in r) && !JSON.stringify(r).includes(navigator.userAgent ?? 'Mozilla') && !('screen' in r));
   ok('size under 8 KB', JSON.stringify(r).length < 8000, JSON.stringify(r).length + ' B');
@@ -90,6 +91,25 @@ s = await run();
 ok('sharing off: no question, no notice', !s.ask);
 await p.keyboard.press('h'); await p.waitForTimeout(1500);
 ok('sharing off: nothing sent', got.runs.length === n0, `${got.runs.length - n0} sent`);
+
+// 4 · a difficulty controller at work (stood in for here: the learned one, js/dda-rl.js, reports itself the same way)
+await p.evaluate(() => { localStorage.clear(); });
+await open('&tester=1');
+await p.evaluate(() => { MC.dda = { ver: 2, policy: 'test-01', log: () => [[2, 'ease', 0, 0.25, 'rl', 0]], state: () => ({ rate: 1.5, ease: 0.25 }) }; });
+await p.keyboard.press('Space'); await p.waitForTimeout(400); await p.keyboard.press('s');
+for (let i = 0; i < 80 && (await st()).gt < 2; i++) await p.waitForTimeout(250);
+await p.evaluate(() => { const t = MC.tl, T = t.frontier() + 0.02; t.add('pace', T, { rate: 1.5 }); t.add('ease', T, { e: 0.25 }); });
+await p.waitForTimeout(1200);
+await p.evaluate(() => { const t = MC.tl; t.add('ease', t.frontier() + 0.02, { e: 0.5 }); });
+for (let i = 0; i < 960 && !(await st()).panel; i++) await p.waitForTimeout(250);
+await p.keyboard.press('h'); await p.waitForTimeout(1500);
+r = got.runs.at(-1);
+{
+  const k = r && r.stats && r.stats.knobs;
+  ok('the run names the controller and its network', r && r.dda_ver === 2 && r.stats.policy === 'test-01' && Array.isArray(r.dda_log), r ? `${r.dda_ver} ${r.stats.policy}` : 'nothing sent');
+  ok('each change of the two knobs is kept as [seconds, pace, ease]; two at once make one row', Array.isArray(k) && k.length === 2 && k[0][1] === 1.5 && k[0][2] === 0.25 && k[1][1] === 1.5 && k[1][2] === 0.5 && k[0][0] >= 2 && k[1][0] > k[0][0], JSON.stringify(k));
+  ok('still under 8 KB', r && JSON.stringify(r).length < 8000, r ? JSON.stringify(r).length + ' B' : '');
+}
 
 ok('no page errors', !logs.some((l) => l.startsWith('pageerror') || /telemetry/.test(l)), logs.filter((l) => /pageerror|telemetry/.test(l)).join(' | '));
 await b.close(); srv.close();
