@@ -138,6 +138,17 @@ function makeGlows() {
           vec2 p = q * 1.35; float ch = 0.0;
           for (int k = 0; k < 2; k++) { float x = p.x + 0.42 - float(k) * 0.62; float d = abs(x - (0.34 - abs(p.y) * 0.62)); ch += smoothstep(0.14, 0.06, d) * step(abs(p.y), 0.56); }
           a = ring + ch * step(r, 0.74) + exp(-r * r * 3.0) * 0.25;
+        } else if (t > 14.5) {                       // 15 · a video cassette: the shell, its label line, the window and two reels turning
+          vec2 p = vec2(q.x * 1.56, q.y);
+          vec2 bd = abs(p) - vec2(1.42, 0.86); float box = max(bd.x, bd.y);
+          float body = smoothstep(0.0, -0.05, box), edge = smoothstep(0.12, 0.05, abs(box + 0.07));
+          float lab = smoothstep(0.05, 0.02, abs(p.y - 0.44)) * step(abs(p.x), 1.2), reels = 0.0;
+          for (int k = 0; k < 2; k++) {
+            vec2 c = p - vec2(k == 0 ? -0.64 : 0.64, -0.14); float r = length(c), an = atan(c.y, c.x);
+            reels += smoothstep(0.07, 0.03, abs(r - 0.36)) + smoothstep(0.16, 0.1, r) + step(r, 0.32) * smoothstep(0.35, 0.1, abs(sin(an * 1.5 + uT * 3.0))) * 0.45;
+          }
+          float win = smoothstep(0.04, 0.015, abs(max(abs(p.x) - 0.2, abs(p.y + 0.14) - 0.22)));
+          a = body * (0.07 + edge * 1.3 + lab * 0.8 + reels * 1.1 + win * 0.6);
         } else if (t > 13.5) {                       // 14 · a sparkle: a four-point star that twinkles (seed)
           vec2 p = abs(q); float tw = 0.55 + 0.45 * sin(uT * 9.0 + vM.z * 40.0);
           a = (exp(-p.x * 26.0) * exp(-p.y * 3.2) + exp(-p.y * 26.0) * exp(-p.x * 3.2) + exp(-dot(q, q) * 30.0)) * tw;
@@ -318,6 +329,7 @@ const BODY = {
   orbit: { tz: 6.12, ty: 1.28, tx: 0.95, w: 1.75, glow: [0.6, 0.35, 1.0], paint: [[0.62, 0.56, 0.82], [0.5, 0.74, 0.72], [0.8, 0.8, 0.85]] },
 };
 // particles are neon, not fire: sparks are cyan with white-hot ones among them, and what a de-rezzing body sheds is cyan and magenta
+const TAPE = [0.3, 0.9, 1.0];      // the spare tape (the cyan of the tapes on the HUD)
 const WHITE = [1, 1, 1], SPARK = [0.3, 0.92, 1.0], HOTW = [0.9, 0.97, 1.0], CYAN = [0.25, 0.95, 1.0], MAGENTA = [1.0, 0.22, 0.78];
 // A vehicle that is hit is thrown: it flies on, spinning, for THROW.t0 seconds, then breaks up into points of light over THROW.dur
 // (the interceptor, thrown sideways, a little later). The hop of a thrown body, t seconds after the blow:
@@ -545,6 +557,15 @@ export class GameView {
       // ── energy cells ──
       const bob = Math.sin(T * 5.0) * 0.08;
       for (const c of G.cells) this.glow(c.x, 0.95 + bob, cz - c.dz, 0.36, 0, 0, 0, 0.5, 0, CELL, 4, 1.9 * c.fade);
+      // ── the spare tape: a cassette standing over its lane on a turning seal of light, rays behind it and a beam, so it is seen from far off ──
+      const tp = G.tape;
+      if (tp) {
+        const z = cz - tp.dz, f = tp.fade, y = 1.5 + Math.sin(T * 3.1) * 0.1;
+        this.glow(tp.x, 0.04, z, 1.8, 0, 0, 0, 0, 1.8, CYAN, 12, 1.0 * f);
+        this.glow(tp.x, 4.6, z, 0.55, 0, 0, 0, -4.6, 0, CYAN, 8, 0.6 * f);
+        this.glow(tp.x, y, z - 0.05, 2.6, 0, 0, 0, 2.6, 0, CYAN, 13, 0.3 * f);
+        this.glow(tp.x, y, z, 1.25, 0, 0, 0, 0.8, 0, TAPE, 15, (1.0 + 0.15 * Math.sin(T * 7.0)) * f);
+      }
       // ── the police ──
       const pol = G.pol;
       if (pol) {
@@ -667,6 +688,12 @@ export class GameView {
       };
       for (const b of G.bursts) {
         const a = b.age;
+        if (b.kind === 'tape') {                                             // a spare tape picked up: a ring of light runs out over the road, sparkles rise round the car
+          const r = 1.5 + 16 * a, e = Math.exp(-a / 0.22);
+          this.glow(b.x, 0.05, cz, r, 0, 0, 0, 0, r, CYAN, 11, 1.8 * e, 0, 0.14);
+          for (let k = 0; k < 10; k++) { const h1 = hash1(b.seed + k * 3.1), h2 = hash1(b.seed + k * 7.7 + 1); this.glow(b.x + (h1 - 0.5) * 4.2, 0.5 + (1.5 + 3.5 * h2) * a, cz - 1 + (h2 - 0.5) * 3, 0.42, 0, 0, 0, 0.42, 0, TAPE, 14, 2.2 * Math.max(0, 1 - a / 0.9), k * 0.37); }
+          continue;
+        }
         if (b.kind === 'scrape') { sparks(b.x, 0.55, cz + 0.3, a, 26, b.seed, 5, 34, 0.45); this.sprite(b.x, 0.6, cz, 1.4, SPARK, Math.max(0, 1.6 - a * 6)); continue; }   // along the side we rubbed
         if (b.kind === 'sparks') { sparks(b.x, 0.5, cz + b.dz, a, 22, b.seed, 7, 26, 0.5); continue; }
         if (b.kind === 'slam') {                                             // a police car knocked off us: white heat where the two met, sparks, a ring over the road

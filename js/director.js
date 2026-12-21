@@ -93,6 +93,7 @@ const POP = {      // (police attacks get no text: the picture itself warns of t
   nuse: (e) => [`NITRO ${e.n}/${GAME.nitroClear} TO COOL THE HEAT`, 'info'], clear: () => ['HEAT COOLED', 'good'],
   dodge: (e) => [`DODGED +${e.pts}`, 'good'],
   charge: (e) => [e.l < 2 ? 'NITRO CHARGED · FIRE IT TO SHAKE THEM OFF' : `NITRO CHARGED ×${e.n}`, 'good'], nitro: () => ['NITRO BOOST', 'hot'],
+  tape: (e) => [`SPARE TAPE · ${e.n} OF ${GAME.tapesMax}`, 'good'],
   draft: () => ['SLIPSTREAM', 'info'], revive: (e) => [e.l < 2 ? 'REWOUND · ONE LIFE LEFT' : 'REWOUND', 'info'], shove: (e) => [e.ic ? 'INTERCEPTOR SMASHED OFF THE ROAD' : 'POLICE KNOCKED BACK', 'hot'],
   outrun: (e) => [e.who === 'ic' ? 'INTERCEPTOR LEFT BEHIND' : 'GRAPPLER OUTRUN', 'good'],
 };
@@ -101,7 +102,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
   const stepping = !sim.over && T >= sim.hold && !sim.paused;
   const back = stepping ? (1 - sim.gf) * DT : 0;          // the state is from the step after T: step positions back
   const ahead = aheadFor(g), far = (dz) => smooth(lin(dz, ahead - 2, ahead - 70));
-  const out = { on: 1, veh: [], cells: [], bursts: [], pol: null, ram: null, grap: null, heli: null, ic: null };
+  const out = { on: 1, veh: [], cells: [], tape: null, bursts: [], pol: null, ram: null, grap: null, heli: null, ic: null };
   if (g.free) { ui.g = { on: 1, free: 1, run: sim.run, gear: g.gear + 1, nstock: sim.g.nstock, tapes: 0, over: 0, overU: 0, paused: sim.paused, rew: 0, pops: [], star: 0, lives: 2, close: 0, hint: 0, pol: 0 }; return out; }
   const veh = g.veh;
   for (let i = 0; i < NV; i++) {
@@ -136,6 +137,10 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     });
   }
   const cel = g.cel, rel = back * (g.vt - sv.vel);
+  if (g.tpOn) {                                           // the spare tape on the road (fading out if the traffic has left it no lane)
+    const dz = g.tpZ - g.gd - rel;
+    if (dz > -8 && dz < ahead) out.tape = { x: g.tpX * L, dz, fade: far(dz) * (g.tpOn === 2 ? 1 - sat((g.gt - g.tpF) / PICK_FADE) : 1) };
+  }
   for (let i = 0; i < NC; i++) {
     const o = i * CF, n = cel[o]; if (!n) continue;
     const z0 = cel[o + 2] - g.gd - rel, x = cel[o + 1] * L, gone = 1 - sat((g.gt - cel[o + 7]) / PICK_FADE), fading = cel[o + 8];     // (cells in the way with no lane left to go to fade out)
@@ -175,7 +180,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
   // Every hit also adds `trauma` (0..1): frameState turns it into a shake of the whole camera — the lens, its place and its roll — that
   // goes with the square of the trauma, so a scrape rattles and a crash throws the picture about.
   const pops = [], fx = out.fx = { fov: 0, kx: 0, ky: 0, tr: 0, roll: 0 }, tint = post.tint; let bump = 0, gain = null;   // bump: the score jumps when points come in a lump
-  let hit = null, bank = null, cellAge = 9;                // the smash chain's last link and its banking; the last cell picked up
+  let hit = null, bank = null, cellAge = 9, tapeAge = 9;                // the smash chain's last link and its banking; the last cell picked up
   const trauma = (amt, age, tau) => { fx.tr += amt * Math.exp(-age / tau); };
   const kick = (dir, amt, age, f = 38) => { const r = Math.exp(-age / 0.1); fx.kx += dir * amt * r * Math.cos(age * f); fx.ky += amt * 0.7 * r * Math.sin(age * f * 1.3); };
   const glow = (c, k) => { tint[0] += c[0] * k; tint[1] += c[1] * k; tint[2] += c[2] * k; };
@@ -204,6 +209,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     if (e.k === 'chainend' && e.n >= 2 && age < 0.4) glow([1, 0.8, 0.3], 0.08 * Math.exp(-age / 0.1));
     if (e.k === 'outrun' && age < 0.4) glow([0.2, 0.9, 1], 0.07 * Math.exp(-age / 0.1));
     if (e.k === 'cell' && age < cellAge) cellAge = age;
+    if (e.k === 'tape') { if (age < tapeAge) tapeAge = age; if (age < 0.5) { glow([0.15, 0.85, 1], 0.16 * Math.exp(-age / 0.12)); fx.fov += 0.03 * Math.exp(-age / 0.1); } if (age < 0.9) out.bursts.push({ x: sim.x, dz: 0.5, age, seed: e.t * 17.9, kind: 'tape' }); }
     if ((e.k === 'stumble' || e.k === 'bust') && age < 0.6) {    // a hit that costs a life: the biggest jolt short of a crash
       kick(e.by === 'swipe' ? 0 : 1, e.by === 'crash' ? 0.06 : 0.045, age, 44);
       trauma(e.k === 'bust' ? 0.7 : e.by === 'crash' ? 0.95 : e.by === 'swipe' ? 0.6 : 0.85, age, e.by === 'crash' ? 0.34 : e.by === 'swipe' ? 0.22 : 0.3);
@@ -267,7 +273,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     on: 1, free: 0, run: sim.run, score: Math.floor(lg.score), mult: gameMult(lg), combo: lg.combo, cells: lg.cells, gear: lg.gear + 1,
     star: lg.star, level: lg.lvN, ic: stepping && lg.icM !== I_OFF && lg.icM !== I_LEAVE && lg.icM !== I_FLUNG ? lg.icA : 0, lives: lg.lives, close: stepping && lg.gt < lg.pcl ? sat((lg.pcl - lg.gt) / 1.6) : 0,
     hint: stepping && lg.lives < 2 ? 1 - smooth((lg.gt - (lg.stG - G.stumbleGrace) - 4) / 0.8) : 0,     // "nitro shakes them off": for four seconds after the hit, then it goes
- pol: stepping && policeClose(lg) ? 1 : 0, nstock: lg.nstock, tapes: sim.tapes,
+ pol: stepping && policeClose(lg) ? 1 : 0, nstock: lg.nstock, tapes: sim.tapes, tapeAge,
     over: sim.over, overU: sim.over ? T - sim.overT : 0, paused: sim.paused, rew, draft: lg.draft, pops, bump, gain,
     // the smash chain: links so far, what it has paid, how much of its window is left, its milestone (−1: none yet); `hit`: the last link
     // (for the punch of the number), `bank`: the chain just ended. Shown from the first smash.

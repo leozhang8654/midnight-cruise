@@ -736,6 +736,7 @@ export class Synth {
       case 'skid': v = new Skid(s, o); break;
       case 'dodge': return;
       case 'pickup': v = new Riser(s, o, 0.2, 0.4); this.voices.push(new Blip(s, o, 1320, 1318.5, 0.25, 0.05, -0.2, 0.2), new Blip(s, o, 1980, 1975.5, 0.3, 0.045, 0.2, 0.26)); break;   // a nitro canister: it charges, then rings
+      case 'tapeget': v = new Click(s, o, 0.8, 1); [659.3, 987.8, 1318.5, 1975.5].forEach((f, i) => this.voices.push(new Blip(s, o, f, f * 1.002, i === 3 ? 0.4 : 0.13, 0.06, i % 2 ? 0.35 : -0.35, 0.04 + 0.075 * i))); break;   // a spare tape picked up: the cassette clacks in, four notes climb
       case 'horn': v = new Horn(s, o); break;
       case 'yelp': v = new Blip(s, o, 1250, 900, 0.09, 0.05, 0.5); for (let k = 1; k < 8; k++) this.voices.push(new Blip(s, o, k % 2 ? 900 : 1250, k % 2 ? 1250 : 900, 0.09, 0.05, k % 2 ? -0.5 : 0.5, k * 0.13)); break;   // the interceptor's siren: a fast yelp
       case 'alert': v = new Blip(s, o, 392, 388, 0.13, 0.08); this.voices.push(new Blip(s, o, 392, 388, 0.13, 0.08, 0, 0.2), new Blip(s, o, 523, 518, 0.3, 0.085, 0, 0.4), new Blip(s, o, 196, 194, 0.5, 0.07, 0, 0.4), new Sub(s, o, 0.4)); if (S.crash_f) play('crash_f', { gain: 0.26, rev: 0.08 }); this.duck(o, 0.2, 0.15); break;   // the threat level rises: three tones, a low boom, a cymbal   // the threat level rises

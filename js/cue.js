@@ -165,7 +165,11 @@ export const GAME = {
   // while the burst lasts. An interceptor riding level is left behind (it drops away icOutrun times as fast as usual); one that swerves
   // into us, or that we steer into, is thrown off the road (flingV lanes/s sideways, spinning) and is out of action for icOut seconds.
   polDrop: 16, icOutrun: 2.6, flingV: 6.5, flingReach: 0.45,
-  tapesStart: 3,                                 // spare tapes: every run starts with three and gets no more; a tape rewinds the crash
+  // Spare tapes (a tape rewinds the crash): a run starts with tapesStart of them and at most tapesMax are carried. More are found on
+  // the road, one at a time: the first after tapeFirst seconds of driving, the next tapeGap seconds after that one is taken, and each
+  // one after that takes tapeGrow times as long as the one before (at most tapeGapMax). The wait does not run while the rack is full.
+  // A tape driven past comes round again after tapeMiss seconds; one the traffic leaves no room for, after tapeRetry.
+  tapesStart: 1, tapesMax: 3, tapeFirst: 30, tapeGap: 60, tapeGrow: 1.6, tapeGapMax: 480, tapeMiss: 20, tapeRetry: 4,
   overLock: 0.7, rewindSec: 3, reviveHold: 1.3, reviveLives: 1,     // a rewind puts you back as you were three seconds before the end, lives included (at least this many)
 };
 // Road layout (world units, x across): a three-lane highway. Lanes are `lane` wide (a car is ~2 wide, a truck ~2.8),
