@@ -208,7 +208,7 @@ export class Timeline {
   _newRun(st, T, seg) {
     const { opts: o, diffs } = this._derive();
     st.run++; st.segC = seg.C; st.runT = T;
-    st.over = 0; st.overT = 0; st.rev = 0; st.hold = 0; st.paused = 0; st.nOn = 0; st.lane = 0; st.tapes = GAME.tapesStart;      // (every run starts with its three spare tapes)
+    st.over = 0; st.overT = 0; st.rev = 0; st.hold = 0; st.paused = 0; st.nOn = 0; st.lane = 0; st.tapes = GAME.tapesStart;      // (every run starts with its spare tape)
     let lv0 = 0; for (const d of diffs) if (d.t <= T) lv0 = d.lv;
     st.g = freshGame(runSeed(o.seed, st.run), o.free, lv0);
     this._endNitro(T);
@@ -233,6 +233,7 @@ export class Timeline {
     }
     src = src || first;
     st.rwA = st.overT; st.rwB = st.overT;
+    const was = st.g;
     if (src) {
       const o = src.st;
       st.g = copyGame(o.g); st.rwB = src.T;
@@ -245,6 +246,8 @@ export class Timeline {
     }
     st.xv = 0; st.yaw = 0; st.yawV = 0; st.camXv = 0;
     const g = st.g;
+    // a spare tape taken in the seconds that are rewound stays taken (it is in the rack, or it is the one being spent): it is not on the road again
+    if (was.tpGot > g.tpGot || !src) { g.tpGot = was.tpGot; g.tpN = was.tpN; g.tpOn = 0; g.tpAt = src ? was.tpAt : g.gt + (was.tpAt - was.gt); }
     g.over = 0; g.inv = g.gt + GAME.reviveInv; g.combo = 0; g.chain = 0; g.chainPts = 0; g.pcl = 0; g.stG = 0; g.slow = 0; g.lives = Math.max(g.lives, GAME.reviveLives);      // (the lives are the ones you had then: a rewind does not heal)
     g.polM = P_TAIL; g.polZ = Math.min(g.polZ, -GAME.polFar + 2); g.drT = -1; g.drNext = g.gt + 4; g.ramNext = Math.max(g.ramNext, g.gt + 5);
     g.icM = 0; g.icZ = -60; g.icVx = 0; g.icNext = Math.max(g.icNext, g.gt + 6); g.aiNext = 0; g.atkGap = g.gt + 3; g.drWant = -1;
@@ -331,10 +334,11 @@ export class Timeline {
       if (st.nOn && !nOn) g.inv = Math.max(g.inv, g.gt + GAME.nitroGrace);
       st.nOn = nOn ? 1 : 0;
       const out = this._out; out.length = 0;
-      stepGame(g, { dt: DT, x: st.x, lane: st.lane, vel: st.vel, nitro: nOn }, out);
+      stepGame(g, { dt: DT, x: st.x, lane: st.lane, vel: st.vel, nitro: nOn, tapes: st.tapes }, out);
       for (const o of out) {
         o.t = T; this._gev.push(o);
         if (o.k === 'swipe') { st.lane = o.back; st.xv = o.dir * GAME.swipeKick; }
+        else if (o.k === 'tape') st.tapes = Math.min(GAME.tapesMax, st.tapes + 1);      // a spare tape picked up off the road
       }
       if (g.over) { st.over = g.over; st.overT = T; this._endNitro(T); this._gev.push({ t: T, k: 'over', kind: g.over }); }
     }

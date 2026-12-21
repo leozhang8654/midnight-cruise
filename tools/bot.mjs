@@ -63,6 +63,8 @@ export function play(seed, seconds, opt = {}) {
     const tb = tl.turboAt(T);
     if ((tb && tb.u < TURBO.sustain - 0.3) || T - last < 0.28) continue;   // smash through during the strong part of a nitro burst
     let want, wantK;
+    // opt.tapes: go for a spare tape on the road when there is room for it and the way to it is as safe
+    if (opt.tapes && st.g.tpOn === 1 && st.tapes < GAME.tapesMax) { const dt = (st.g.tpZ - st.g.gd) / Math.max(1, st.vel - st.g.vt); if (dt > 0 && dt < (opt.horizon ?? 4)) { want = st.g.tpTo; wantK = Math.floor(dt / STEP); } }
     const safe = tb ? Math.max(0, TURBO.sustain + TURBO.recover * GAME.nitroTail + GAME.nitroGrace - tb.u - 0.15) : 0;   // coming out of a burst: plan for where it ends
     const r = plan(st, safe ? { ...opt, safe, wantK } : { ...opt, wantK }, want);
     if (r.reach < r.K) stats.noRoute++;

@@ -96,9 +96,14 @@ export function freshGame(seed = 1986, free = 0, lv0 = 0) {
     hOn: 0, hNext: 0, hLeft: 0, hSide: 1,                                            // helicopter visits: on station, when it is next due, attacks left this visit, which side it flies in from
     hx: 0, sx: 0, sk: 0, ha: 0, hb: 0,                                               // helicopter x, searchlight spot x, how locked the light is (0..1), how far it has arrived (0..1), its bank
     inv: 0, draft: 0, draftEv: -1e9, goEv: 0, blkEv: -1e9, over: 0,
+    // the spare tape on the road: on it (1; 2 = fading out, no lane left for it), its x (lanes), the lane it is going to, its sideways speed,
+    // its z, since when it fades · how many have been put out and taken, and the game time at which the next one is due
+    tpOn: 0, tpX: 0, tpTo: 0, tpV: 0, tpZ: 0, tpF: 0, tpN: 0, tpGot: 0, tpAt: free ? Infinity : GAME.tapeFirst,
   };
 }
 export function copyGame(g) { const c = { ...g }; c.veh = g.veh.slice(); c.cel = g.cel.slice(); return c; }
+// how long the road keeps the next spare tape back once n of them have been taken (n ≥ 1)
+export const tapeWait = (n) => Math.min(GAME.tapeGapMax, GAME.tapeGap * Math.pow(GAME.tapeGrow, Math.max(0, n - 1)));
 // how many energy cells fill one nitro charge at threat level lv
 export const nitroNeed = (lv) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv));
 export const gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
@@ -216,6 +221,7 @@ function cellLine(g, lane, u0, n, sp) {
 // lane that stays clear (one next to it, or the far one if the middle is clear too), and if there is none it fades out.
 const PICK_H = 0.9, PICK_DT = 0.1, PICK_GAP = 0.6, PICK_SIDE = 0.25, PICK_W = 16;
 const CELL_R = 0.45;
+export const TAPE_R = 0.6;
 // Does any vehicle come within reach of [zA, zB] in lane `lane` over the next PICK_H seconds? (z as the pickups see it: they move at g.vt)
 function laneTaken(g, lane, zA, zB, r, lv, H = PICK_H) {
   const veh = g.veh, L = ROAD.lane, gt = g.gt;
@@ -606,6 +612,29 @@ export function stepGame(g, inp, out) {
     if (!inp.nitro && g.nstock < G.nitroMax) {
       g.nch += 1 / nitroNeed(lv);
       if (g.nch >= 1 - 1e-9) { g.nstock++; g.charges++; g.nch = g.nstock < G.nitroMax ? Math.max(0, g.nch - 1) : 0; out.push({ k: 'charge', n: g.nstock, l: g.lives }); }
+    }
+  }
+
+  // ── the spare tape: one on the road at a time, rarer each time one is taken ──
+  const held = inp.tapes ?? G.tapesMax;                  // (a caller that keeps no tapes sees none on the road)
+  if (!g.tpOn) {
+    if (held >= G.tapesMax) g.tpAt += DT;                 // the rack is full: the wait for the next one stands still
+    else if (gt >= g.tpAt) {
+      // it comes over the horizon in a lane the traffic leaves clear and, if there is one, a lane with no energy cells at that spot
+      const z = gd + aheadFor(g) - 4, pref = ((Math.imul(g.seed ^ 0x51ed27, 2654435761) >>> 0) + g.tpN * 7) % 3 - 1;
+      const busy = (l) => { for (let i = 0; i < NC; i++) { const o = i * CF, n = cel[o]; if (n && Math.abs(cel[o + 5] - l) < 0.5 && cel[o + 2] - 14 < z && cel[o + 2] + (n - 1) * cel[o + 3] + 14 > z) return true; } return false; };
+      let to = NaN;
+      for (let pass = 0; pass < 2 && to !== to; pass++) for (let k = 0; k < 3; k++) { const l = (pref + 1 + k) % 3 - 1; if ((pass || !busy(l)) && !laneTaken(g, l, z, z, TAPE_R, lv)) { to = l; break; } }
+      if (to === to) { g.tpOn = 1; g.tpX = g.tpTo = to; g.tpV = 0; g.tpZ = z; g.tpF = 0; g.tpN++; out.push({ k: 'tapeout', lane: to }); }
+    }
+  } else {
+    g.tpZ += g.vt * DT;
+    if (g.tpZ < gd - 6) { g.tpOn = 0; g.tpAt = gt + G.tapeMiss; }                                             // driven past: it comes round again
+    else if (g.tpOn === 2) { if (gt - g.tpF > PICK_FADE) { g.tpOn = 0; g.tpAt = gt + G.tapeRetry; } }           // faded out: another try soon
+    else if (keepClear(g, g, 'tpX', 'tpTo', 'tpV', g.tpZ, g.tpZ, TAPE_R, lv, me, g.tpZ > hz, DT)) { g.tpOn = 2; g.tpF = gt; }
+    else if (held < G.tapesMax && Math.abs(px - g.tpX * L) < 1.9 && Math.abs(g.tpZ - gd) < 2.4) {
+      g.tpOn = 0; g.tpGot++; g.tpAt = gt + tapeWait(g.tpGot);
+      out.push({ k: 'tape', n: held + 1 });
     }
   }
 

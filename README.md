@@ -34,7 +34,7 @@ Chain vehicle hits within one nitro burst for increasing smash rewards, with pun
 
 ## Rewind the last three seconds
 
-After a wreck or capture, a spare VHS tape lets you return to the moment before it happened. The traffic runs backwards, then the chase resumes with another chance to change lane. Every run starts with three tapes, with no extras earned. Rewinding restores the life state from three seconds earlier; it does not automatically refill both lives.
+After a wreck or capture, a spare VHS tape lets you return to the moment before it happened. The traffic runs backwards, then the chase resumes with another chance to change lane. Every run starts with one tape. More turn up on the road as glowing cassettes: drive through one to take it. You can carry three, and each tape you take makes the next one rarer. Rewinding restores the life state from three seconds earlier; it does not automatically refill both lives.
 
 ## An eighties night drive
 

@@ -228,6 +228,7 @@ export class UI {
       else if (k === 'strike') this.sfx('burst', { d: r2(e.d || 0.45), pan: r2(pan(e.lane)) });
       else if (k === 'shove') { this.sfx('fling', { pan: r2((e.ic ? e.dir : 0) * 0.8) }); this.sfx('smash', { pan: r2((e.ic ? e.dir : 0) * 0.6), v: 0.9, n: e.n, big: 1, ...(GAME.chainTier.indexOf(e.n) + 1 ? { tier: GAME.chainTier.indexOf(e.n) + 1 } : {}) }); this.buzz([40, 30, 70]); }
       else if (k === 'charge') this.sfx('pickup');
+      else if (k === 'tape') { this.sfx('tapeget'); this.buzz(30); this.el.live.textContent = `Spare tape picked up: ${e.n} of ${GAME.tapesMax}.`; }
       else if (k === 'full') this.sfx('chime');
       else if (k === 'revive') this.sfx('rewindlong');
     }
@@ -398,6 +399,7 @@ export class UI {
       set('gStars', Gm.star + (Gm.lives < 2 ? 'h' : ''), () => { E.gStars.dataset.n = Gm.star; E.gStars.dataset.hot = Gm.lives < 2 ? '1' : '0'; });
       set('gLv', Gm.level, (v) => { E.gLv.textContent = 'LV ' + v; E.gLv.dataset.hot = v >= 6 ? '2' : v >= 3 ? '1' : '0'; });
       set('gTapes', Gm.tapes, (v) => { E.gTapes.dataset.n = v; });
+      set('tapeK', s.reduced ? '0' : Math.exp(-(Gm.tapeAge ?? 9) / 0.22).toFixed(2), (v) => { E.gTapes.style.transform = +v > 0.01 ? `scale(${(1 + 0.6 * v).toFixed(3)})` : ''; E.gTapes.style.filter = +v > 0.01 ? `drop-shadow(0 0 ${(8 * v).toFixed(1)}px rgba(62, 244, 255, .95))` : ''; });      // a tape picked up: the rack jumps and glows
       set('gLives', Gm.over ? 0 : Gm.lives, (v) => { E.gLives.dataset.n = v; });
     }
     // a hit knocks the whole display: the HUD, the callouts and the drive bar jump with the camera (the `translate` property, so their own transforms stand)
