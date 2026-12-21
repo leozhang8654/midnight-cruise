@@ -154,7 +154,8 @@ export class Telemetry {
       run_index: R.idx, gap_s: R.gap, start_lv: R.lv0, end_lv: g.lvN | 0, duration_s: r1(g.gt), score: Math.floor(g.score), end_cause: R.cause,
       rewinds: R.rewinds, overs: R.overs, lives_left: g.lives,
       survey_shown: R.ask ? 1 : 0, difficulty: R.difficulty, next_pref: R.next,
-      stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph) },
+      stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph),
+        tapes_out: g.tpN ?? null, tapes_got: g.tpGot ?? null, tapes_left: R.tapes ?? null },      // spare tapes: put on the road, picked up, unused at the end
       metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: null,
     };
     // keep it small: the timeline goes first if it has to
