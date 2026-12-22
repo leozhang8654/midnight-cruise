@@ -208,6 +208,20 @@ Without `?dda=1` nothing here runs and the game is the fixed-difficulty game. Wi
 
 Rules of the controller: the first 30 s of a player's very first run and the first 15 s of later runs are left alone; a hit counts for about 40 s and a string of them brakes the climb and eases the road at once; pressure comes back slowly, one step at a time, so the difficulty does not see-saw; a rewind does not count a mistake twice. The AI monitor shows what it is doing (`MC.dda.state()`, `MC.dda.log()`), and the run statistics carry `dda_ver` and the list of changes. `node tools/sim/bench.mjs --algos fixed,dda` compares it with the fixed game over the simulated players.
 
+### The learned controller (trial: only with `?dda=2`)
+
+`?dda=2` puts a small neural network at the same two knobs instead of the rules (`js/dda-rl.js`, the network's numbers in `js/dda-policy.js`). The rules above still run alongside without touching the game: for each knob the network either does what the rules would do, or heads for a setting of its own (a pace of ×0.25, ×1, ×2 or ×4; an easing of 0, 0.5 or 1) when it expects that to turn out better than the rules' by a margin (`POLICY.prior`). It moves its own settings one step at a time, keeps the same quiet start, and stops hurrying once the level is where the game stops getting harder. The network does not learn while the game is played: one version behaves the same for everyone, and `MC.dda.policy` names it.
+
+It was trained against the simulated players of `tools/sim/` (`tools/rl/`): at many decisions the run is copied, each copy tries one setting for 40 s and plays on for some minutes, and the network is fitted to what the copies found (`REWARD` in `tools/rl/run.mjs` says what counts as doing well: hits coming at a "just right" rate, or the top level reached by a driver who is not being hit; a run that ends weighs heavily).
+
+```bash
+node tools/rl/test.mjs                              # the training ground drives exactly like the bench; the game and the trainer pick alike
+node tools/rl/train.mjs --minutes 180               # train (all cores; writes tools/rl/out/, not committed); --resume carries on
+node tools/rl/train.mjs --sweep --sweep-seeds 240   # the best network against the rules on other roads, at several margins
+node tools/rl/export.mjs                            # tools/rl/out/best.json → js/dda-policy.js
+node tools/sim/bench.mjs --algos fixed,dda,rl       # the fixed game, the rules and the network over the simulated players
+```
+
 ## Tools (development only)
 
 These scripts are for checking a working copy before pushing. The browser tests drive a copy served by `python3 tools/serve.py`.
