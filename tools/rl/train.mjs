@@ -89,7 +89,7 @@ if (!isMainThread) {
 } else {
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), val = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
   const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), tail = +val('tail', 28), search = +val('search', 0.3), eps = +val('eps', 0.06), prior = +val('prior', 0.5);
-  const evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), EMA = 0.005;
+  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), EMA = 0.005;
   mkdirSync(out, { recursive: true });
   const rnd = rng32(seed0 + Date.now() % 1e6), net = new MLP(SIZES, rng32(seed0), 0.1), opt = new Adam(net.p.length, LR);
   // (the runs and the exam are driven by a slow-moving average of the network: steadier than the network of the moment)
@@ -97,7 +97,10 @@ if (!isMainThread) {
   let buf = [], episodes = 0, labelled = 0, updates = 0, best = -Infinity, spent = 0, bufAt = 0, base = null;
   if (has('resume') && existsSync(`${out}/ckpt.json`)) { const c = JSON.parse(readFileSync(`${out}/ckpt.json`, 'utf8')); net.p.set(c.params); slow.set(c.slow ?? c.params); ({ episodes, labelled, updates, best, spent } = c); base = c.base ?? null; if (existsSync(`${out}/buffer.json`)) buf = JSON.parse(readFileSync(`${out}/buffer.json`, 'utf8')); console.log(`resumed: ${episodes} runs, ${labelled} look-aheads, ${Math.round(spent / 60)} min so far, ${buf.length} kept`); }
   const log = (o) => appendFileSync(`${out}/log.jsonl`, JSON.stringify(o) + '\n');
-  const huber = (e) => (e > 1 ? 1 : e < -1 ? -1 : e);
+  // (the fit is to the AVERAGE of what the look-aheads found, a rare disaster included: a run that ends weighs ten steps and
+  // more. Only an error beyond HUB is held back, so that one freak result cannot throw the network. With the hold at 1, as it
+  // was up to v4, the fit went to the usual result and the rare disaster was passed over: weak drivers were sped up.)
+  const HUB = 6, huber = (e) => (e > HUB ? HUB : e < -HUB ? -HUB : e);
   // fit the network to the look-ahead results: a few handfuls drawn from everything kept
   const learn = (steps) => {
     if (buf.length < 400) return null;
@@ -107,7 +110,7 @@ if (!isMainThread) {
       for (let b = 0; b < BATCH; b++) {
         const { x, ks, g } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length; let m = 0; for (let i = 0; i < n; i++) m += g[i] / n;
         d.fill(0);
-        for (let i = 0; i < n; i++) { const ia = Math.floor(ks[i] / NE), ib = NP + ks[i] % NE, e = o[ia] + o[ib] - (g[i] - m), h = huber(e) / BATCH; d[ia] += h; d[ib] += h; loss += Math.min(0.5 * e * e, Math.abs(e) - 0.5) / BATCH / n; }
+        for (let i = 0; i < n; i++) { const ia = Math.floor(ks[i] / NE), ib = NP + ks[i] % NE, e = o[ia] + o[ib] - (g[i] - m), h = huber(e) / BATCH; d[ia] += h; d[ib] += h; loss += Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / BATCH / n; }
         d[NP + NE] = huber(o[NP + NE] - m / V_SCALE) / BATCH;
         net.backward(acts, d, grad);
       }
@@ -118,7 +121,7 @@ if (!isMainThread) {
   };
   const save = () => { writeFileSync(`${out}/ckpt.json`, JSON.stringify({ params: Array.from(net.p), slow: Array.from(slow), base, episodes, labelled, updates, best, spent: spent + (Date.now() - t0) / 1000 })); };
   const policyOf = () => { const m = new MLP(SIZES); m.p.set(slow); const j = m.toJSON(4), L = j.layers[j.layers.length - 1]; L.w = L.w.slice(0, (NP + NE) * L.n); L.b = L.b.slice(0, NP + NE); L.m = NP + NE; return { ...j, prior }; };
-  const t0 = Date.now(), endAt = t0 + minutes * 60000;
+  let t0 = Date.now(), endAt = t0 + minutes * 60000, lastMsg = t0;
   let nextEval = t0 + (base ? Math.min(evalEvery, minutes / 2) * 60000 : 0), evalLeft = [], evalGot = [], recent = [], lastLoss = null, id = 0, stopping = false, live = 0, lastLine = t0;
   const trainJob = () => { const big = rnd() < 0.25; return { kind: 'train', seed: 2000000 + Math.floor(rnd() * 2e9), lv: rnd() < 0.2 ? 3 + Math.floor(rnd() * 12) : 0, first: rnd() < 0.25, secs: big ? 600 : 300, depth, tail, search: big ? search / 2 : search, eps, prior, ctl: 'net' }; };
   // (the first exam of a training is sat by the game as it is and by the rule-based controller too: the marks to beat)
@@ -127,11 +130,15 @@ if (!isMainThread) {
   const table = (got) => { const by = {}; for (const r of got) (by[r.name] ||= []).push(r); return Object.fromEntries(Object.entries(by).map(([k, a]) => [k, { mark: mark(a), alive: +mean(a, (r) => (r.final === null ? 1 : 0)).toFixed(2), lv: +mean(a, (r) => r.lvEnd).toFixed(1), hits: +mean(a, (r) => r.hits).toFixed(1), moves: +mean(a, (r) => r.moves).toFixed(1), rate: +mean(a, (r) => r.rate).toFixed(2), ease: +mean(a, (r) => r.ease).toFixed(2) }])); };
   const endEval = () => {
     const of = (c) => evalGot.filter((r) => r.ctl === c), mine = of('net'), score = mark(mine);
-    if (!base) { base = { fixed: mark(of('fixed')), rules: mark(of('rules')) }; log({ kind: 'baseline', fixed: { score: base.fixed, styles: table(of('fixed')) }, rules: { score: base.rules, styles: table(of('rules')) } }); console.log(`\nthe marks to beat (out of 100): the game as it is ${base.fixed} · the rule-based controller ${base.rules}`); }
+    if (!base) { base = { fixed: mark(of('fixed')), rules: mark(of('rules')), by: Object.fromEntries(Object.entries(table(of('rules'))).map(([k, v]) => [k, v.mark])) }; log({ kind: 'baseline', fixed: { score: base.fixed, styles: table(of('fixed')) }, rules: { score: base.rules, styles: table(of('rules')) } }); console.log(`\nthe marks to beat (out of 100): the game as it is ${base.fixed} · the rule-based controller ${base.rules}`); }
     const row = { t: Math.round((spent + (Date.now() - t0) / 1000) / 60), episodes, labelled, updates, loss: lastLoss, score, fixed: base.fixed, rules: base.rules, styles: table(mine) };
-    log(row); writeFileSync(`${out}/policy-latest.json`, JSON.stringify(evalLeft.policy));
-    if (score > best) { best = score; writeFileSync(`${out}/best.json`, JSON.stringify({ ...evalLeft.policy, score: row.score, minutes: row.t })); writeFileSync(`${out}/best-params.json`, JSON.stringify(Array.from(evalLeft.params))); }
-    console.log(`\n[${row.t} min] exam ${row.score} (best ${best.toFixed(1)}; as it is ${base.fixed}, rules ${base.rules}) · ` + Object.entries(row.styles).map(([k, s]) => `${k}: ${s.mark} alive ${s.alive} lv ${s.lv} hits ${s.hits} moves ${s.moves}`).join(' · '));
+    writeFileSync(`${out}/policy-latest.json`, JSON.stringify(evalLeft.policy));
+    // (kept as the best: the highest mark, less half of every mark by which a kind of driver falls more than FLOOR short of
+    // what the rules give that kind: a network that does well on average by failing the weak is not the best)
+    const short = base.by ? EVAL_STYLES.reduce((a, k) => a + Math.max(0, base.by[k] - FLOOR - row.styles[k].mark), 0) : 0, adj = +(score - short / 2).toFixed(1); row.adj = adj;
+    if (adj > best) { best = adj; writeFileSync(`${out}/best.json`, JSON.stringify({ ...evalLeft.policy, score: row.score, minutes: row.t })); writeFileSync(`${out}/best-params.json`, JSON.stringify(Array.from(evalLeft.params))); }
+    log(row);
+    console.log(`\n[${row.t} min] exam ${row.score}${adj < score ? ` (counted as ${adj}: some drivers worse off than under the rules)` : ''} (best ${best.toFixed(1)}; as it is ${base.fixed}, rules ${base.rules}) · ` + Object.entries(row.styles).map(([k, s]) => `${k}: ${s.mark} alive ${s.alive} lv ${s.lv} hits ${s.hits} moves ${s.moves}`).join(' · '));
     evalLeft = []; evalGot = []; save(); writeFileSync(`${out}/buffer.json`, JSON.stringify(buf));
   };
   // After training: how far should the network be trusted over the rules? The best network sits one more exam, on roads of
@@ -174,6 +181,8 @@ if (!isMainThread) {
         wk.postMessage({ ...trainJob(), id: id++, params: slow });
       };
       wk.on('message', (r) => {
+        // (the training's minutes are minutes at work: if the machine slept or the training was paused, the clock is put back by that much)
+        { const now = Date.now(), gap = now - lastMsg; lastMsg = now; if (gap > 120000) { t0 += gap; endAt += gap; nextEval += gap; lastLine += gap; console.log(`(paused for ${Math.round(gap / 60000)} min: not counted)`); } }
         if (r.kind === 'eval') { evalGot.push(r); if (evalGot.length === evalLeft.n) endEval(); return feed(); }
         episodes++; labelled += r.samples.length;
         for (const s of r.samples) { if (buf.length < BUF) buf.push(s); else { buf[bufAt] = s; bufAt = (bufAt + 1) % BUF; } }
