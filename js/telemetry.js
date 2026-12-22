@@ -2,7 +2,8 @@
 // Shared by default; the player can switch it off in the settings (DATA), which also forgets this browser's id, and can ask for
 // everything sent from this browser to be deleted. Nothing here touches the game: it only reads the timeline.
 //
-// What a run summary holds: counts and a few rates (see record()). No raw input, no clock time, no device fingerprint:
+// What a run summary holds: counts, a few rates, and when in the run the hits and the difficulty changes came (see record()).
+// No raw input, no clock time, no device fingerprint:
 // the collector stamps the day itself, and keeps no IP address.
 //
 //   ENDPOINT    the collector's address. Empty = off: no request, no id, nothing stored, nothing on screen.
@@ -15,9 +16,11 @@ import { GAME } from './cue.js';
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
 export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
-export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s); with dynamic difficulty on (js/dda.js) the run reports DDA.VER instead
+export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s). With dynamic difficulty on, the run reports MC.dda.ver instead:
+                                   // 1 = the rule-based controller (js/dda.js), 2 and up = the learned one (js/dda-rl.js), which also names its
+                                   // network in MC.dda.policy
 
-const MAX_QUEUE = 20, MAX_BYTES = 8000;
+const MAX_QUEUE = 20, MAX_BYTES = 8000, MAX_MARKS = 150, MAX_KNOBS = 240;
 const ASK_EVERY = 5, ASK_PER_DAY = 2, ASK_MIN_S = 10;
 const K = { pid: 'mc86.pid', pkey: 'mc86.pkey', share: 'mc86.share', noticed: 'mc86.noticed', tester: 'mc86.tester', runs: 'mc86.runs', queue: 'mc86.queue', ask: 'mc86.ask' };
 const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
@@ -25,6 +28,9 @@ const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else l
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15); return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
 const r1 = (x) => Math.round(x * 10) / 10;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };   // (local, never sent: only for "twice a day")
+
+// which trained network drives the learned controller: a short word (letters, digits, . _ -), or nothing
+const policyId = (dda) => { const p = dda && dda.policy; return (typeof p === 'string' || typeof p === 'number') && /^[\w.-]{1,24}$/.test(String(p)) ? String(p) : null; };
 
 export const DIFFICULTY = ['TOO EASY', 'EASY', 'JUST RIGHT', 'HARD', 'TOO HARD'];
 export const NEXT = [['easier', 'EASIER'], ['same', 'SAME'], ['harder', 'HARDER']];
@@ -82,11 +88,21 @@ export class Telemetry {
     if (!(T > this.lastT)) return;
     const T0 = this.lastT; this.lastT = T;
     const ph = tl.phaseAt(T).phase, st = tl.stateAt(T), evs = tl.gameEvents(T0, T);
+    const gtOf = (e) => r1(Math.max(0, st.g.gt - Math.max(0, T - e.t)));      // seconds of game time into the run when e happened
+    // where the two difficulty knobs stand now, noted when it is not what was noted last (both turned at once: one row)
+    const knob = (at) => {
+      const k = this.cur.knobs, rate = st.g.lvR ?? 1, ease = st.g.ez || 0, last = k[k.length - 1];
+      if (!last ? rate === 1 && ease === 0 : last[1] === rate && last[2] === ease) return;
+      if (last && last[0] === at) { last[1] = rate; last[2] = ease; } else if (k.length < MAX_KNOBS) k.push([at, rate, ease]);
+    };
     for (const e of evs) {
       if (e.k === 'run') { if (this.cur) this._finish(this.cur.over ? this.cur.cause : 'quit'); if (!st.g.free) this._start(tl, T, st); }
       else if (!this.cur) continue;
       else if (e.k === 'over') { this.cur.over = 1; this.cur.cause = e.kind === 2 ? 'bust' : 'crash'; this.cur.overs++; }
-      else if (e.k === 'revive') { this.cur.over = 0; this.cur.rewinds++; }
+      else if (e.k === 'revive') { this.cur.over = 0; this.cur.rewinds++; if (this.cur.rwT.length < MAX_MARKS) this.cur.rwT.push(r1(st.g.gt)); knob(r1(st.g.gt)); }   // (a rewind takes the knobs back too)
+      // what a difficulty controller is judged by (tools/rl/run.mjs: REWARD): when the hits came, and where its two knobs stood
+      else if (e.k === 'stumble' || e.k === 'crash' || e.k === 'bust') { if (this.cur.hitT.length < MAX_MARKS) this.cur.hitT.push(gtOf(e)); }
+      else if (e.k === 'pace' || e.k === 'ease') knob(gtOf(e));
     }
     const R = this.cur;
     if (!R) return;
@@ -113,6 +129,7 @@ export class Telemetry {
       input: { kbd: 0, touch: 0, mouse: 0 }, fps: new Uint32Array(121), frames: 0, ms: 0,
       gap: this.lastEnd === null ? null : r1((performance.now() - this.lastEnd) / 1000),
       ask: undefined, difficulty: null, next: null,
+      hitT: [], rwT: [], knobs: [],
     };
   }
 
@@ -145,9 +162,9 @@ export class Telemetry {
     const inp = R.input, input = inp.touch >= inp.kbd && inp.touch >= inp.mouse && inp.touch ? 'touch' : inp.mouse > inp.kbd ? 'mouse' : 'kbd';
     let skill = null;
     try { skill = window.MC && MC.skillSummary ? MC.skillSummary() : null; } catch (_) { skill = null; }
-    const host = location.hostname;
+    const host = location.hostname, dda = (window.MC && MC.dda) || null;
     const rec = {
-      schema_ver: SCHEMA, run_id: R.id, pid: get(K.pid), pkey: get(K.pkey), game_rev: GAME_REV, build: window.__BUILD || null, dda_ver: window.MC && MC.dda ? MC.dda.ver : DDA_VER, tester: this.tester ? 1 : 0,
+      schema_ver: SCHEMA, run_id: R.id, pid: get(K.pid), pkey: get(K.pkey), game_rev: GAME_REV, build: window.__BUILD || null, dda_ver: dda ? dda.ver : DDA_VER, tester: this.tester ? 1 : 0,
       site: /itch\.(io|zone)$/.test(host) ? 'itch' : /github\.io$/.test(host) ? 'pages' : location.protocol === 'file:' ? 'file' : 'other',
       device: this.mobile ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'desktop', input,
       fps_avg: R.ms ? r1(R.frames * 1000 / R.ms) : null, fps_p5: R.frames ? p5 : null, render_tier: window.MC ? MC.tier : null,
@@ -155,13 +172,18 @@ export class Telemetry {
       rewinds: R.rewinds, overs: R.overs, lives_left: g.lives,
       survey_shown: R.ask ? 1 : 0, difficulty: R.difficulty, next_pref: R.next,
       stats: { lanes: R.lanes, passed: g.passed, near: g.near, smash: g.smash, chain: g.chainBest, takedown: g.takedown, dodges: g.dodges, cells: g.cells, charges: g.charges, bursts: g.bursts, star: g.starMax, vmax: Math.round(g.vmax * GAME.mph),
-        tapes_out: g.tpN ?? null, tapes_got: g.tpGot ?? null, tapes_left: R.tapes ?? null },      // spare tapes: put on the road, picked up, unused at the end
-      metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: window.MC && MC.dda ? MC.dda.log() : null,
+        tapes_out: g.tpN ?? null, tapes_got: g.tpGot ?? null, tapes_left: R.tapes ?? null,        // spare tapes: put on the road, picked up, unused at the end
+        // for judging a difficulty controller on real runs the way training judges it on simulated ones (all in seconds of
+        // game time): each hit, each rewind (where the run picked up again), each change of the knobs as [t, pace, ease]
+        // (none = the fixed climb throughout), and which trained network was driving them (the learned controller only)
+        hit_t: R.hitT, rewind_t: R.rwT, knobs: R.knobs.length ? R.knobs : null, policy: policyId(dda) },
+      metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: dda && dda.log ? dda.log() : null,
     };
-    // keep it small: the timeline goes first if it has to
-    if (JSON.stringify(rec).length > MAX_BYTES) rec.timeline = null;
-    if (JSON.stringify(rec).length > MAX_BYTES) rec.metrics = null;
-    if (JSON.stringify(rec).length > MAX_BYTES) rec.dda_log = null;
+    // keep it small. The controller's own log goes first (stats.knobs says the same, shorter), then the timeline.
+    const big = () => JSON.stringify(rec).length > MAX_BYTES;
+    if (big()) rec.dda_log = null;
+    if (big()) rec.timeline = null;
+    if (big()) rec.metrics = null;
     return rec;
   }
 

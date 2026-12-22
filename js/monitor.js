@@ -40,7 +40,7 @@ export class Monitor {
     if (this.dda) {
       // dynamic difficulty is on: what it has actually set
       const d = this.dda;
-      row('动态难度', '开启 (?dda=1)');
+      row('动态难度', d.kind === '2' ? '开启 · 强化学习 (?dda=2)' : '开启 (?dda=1)');
       row('升级速度', `×${d.rate.toFixed(2)}${d.brake ? '  (连续被撞，减半)' : ''}`);
       row('道路放松', `${Math.round(d.ease * 100)}%`);
     } else row('动态难度', '关闭 (只观察)');

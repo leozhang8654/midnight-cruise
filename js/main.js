@@ -11,6 +11,8 @@ import { AudioEngine } from './audio/engine.js';
 import { SkillObserver } from './skill.js';
 import { Monitor } from './monitor.js';
 import { Dda, DDA } from './dda.js';
+import { DdaRl, RL } from './dda-rl.js';
+import { POLICY } from './dda-policy.js';
 import { Telemetry } from './telemetry.js';
 
 const Q = new URLSearchParams(location.search);
@@ -92,9 +94,12 @@ const ui = new UI(app);
 // the skill observer watches every run (it only reads the timeline); ?ai=1 or the ` key shows what it thinks
 const skill = new SkillObserver(), monitor = new Monitor(skill, { open: Q.get('ai') === '1' });
 let skillErr = false;
-// dynamic difficulty (js/dda.js): for now only with ?dda=1. It reads the observer and sets the pace of the level and the easing of
-// the road through timeline events, like any input.
-const dda = Q.get('dda') === '1' && !Q.has('capture') && !Q.has('events') && !Q.get('script') ? new Dda(skill) : null;
+// dynamic difficulty: for now only on request. ?dda=1 is the rule-based controller (js/dda.js), ?dda=2 the learned one
+// (js/dda-rl.js). Either reads the observer and sets the pace of the level and the easing of the road through timeline events,
+// like any input.
+const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') : null;
+const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
+if (dda) dda.kind = ddaKind;
 monitor.dda = dda;
 let ddaRun = null, ddaFirst = false;
 try { ddaFirst = !localStorage.getItem('mc-dda-played'); } catch (_) { /* no storage: treat every run as a later one */ }
@@ -211,7 +216,7 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
-  dda: dda ? { ver: DDA.VER, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease }) } : null,
+  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease }) } : null,
   skill: () => skill.snapshot(), skillSummary: () => skill.summary() ?? skill.lastSummary ?? null,
   telemetry,
 };
