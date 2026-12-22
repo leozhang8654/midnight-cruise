@@ -145,10 +145,12 @@ if (!isMainThread) {
   // its own, once for each margin in PRIORS (0 = the network's word alone; the larger, the closer to the rules), and the rules
   // sit it too. Taken: the margin with the best mark among those that leave no kind of driver worse off than under the rules
   // (by more than SLACK marks). It is written into best.json as `prior`.
-  const PRIORS = [0, 0.25, 0.5, 1, 2, 4], SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: 40 }, (_, k) => 900001 + k * 130003);
+  // (--params FILE: another network than the best, e.g. ckpt.json, is examined and best.json is left alone · --sweep-seeds N: roads per kind of driver)
+  const PRIORS = [0, 0.5, 1, 1.5, 2, 3], SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: +val('sweep-seeds', 40) }, (_, k) => 900001 + k * 130003);
   const sweep = async () => {
-    if (!existsSync(`${out}/best-params.json`)) return;
-    const params = Float64Array.from(JSON.parse(readFileSync(`${out}/best-params.json`, 'utf8'))), jobs = [], got = [];
+    const src = val('params', `${out}/best-params.json`), own = !has('params');
+    if (!existsSync(src)) return;
+    const raw = JSON.parse(readFileSync(src, 'utf8')), params = Float64Array.from(Array.isArray(raw) ? raw : raw.slow ?? raw.params), jobs = [], got = [];
     for (const c of [-1, ...PRIORS]) for (const style of EVAL_STYLES) for (const seed of SWEEP_SEEDS) jobs.push({ kind: 'sweep', ctl: c < 0 ? 'rules' : 'net', prior: c, seed, style, lv: 0, first: false, secs: EVAL_SECS, depth, tail, search: 0, eps: 0 });
     const n = jobs.length;
     await new Promise((done) => {
@@ -163,9 +165,10 @@ if (!isMainThread) {
     const of = (c) => got.filter((r) => (c < 0 ? r.ctl === 'rules' : r.ctl === 'net' && r.prior === c)), rules = { score: mark(of(-1)), styles: table(of(-1)) };
     const rows = PRIORS.map((c) => ({ c, score: mark(of(c)), styles: table(of(c)) })), safe = rows.filter((r) => EVAL_STYLES.every((k) => r.styles[k].mark >= rules.styles[k].mark - SLACK));
     const pick = (safe.length ? safe : rows).reduce((a, b) => (b.score >= a.score ? b : a));      // (a tie goes to the larger margin)
-    log({ kind: 'prior', rules, rows, pick: pick.c, safe: safe.map((r) => r.c) });
-    console.log(`\ntrusting the network over the rules, on ${n / (PRIORS.length + 1)} roads kept for this (rules: ${rules.score} · ` + EVAL_STYLES.map((k) => `${k} ${rules.styles[k].mark}`).join(' ') + ')');
+    log({ kind: 'prior', src: own ? 'best' : src, seeds: SWEEP_SEEDS.length, rules, rows, pick: pick.c, safe: safe.map((r) => r.c) });
+    console.log(`\ntrusting the network over the rules, on ${n / (PRIORS.length + 1)} roads kept for this (rules: ${rules.score} · ` + EVAL_STYLES.map((k) => `${k} ${rules.styles[k].mark} alive ${rules.styles[k].alive}`).join(' · ') + ')');
     for (const r of rows) console.log(`  margin ${r.c}: ${r.score} · ` + EVAL_STYLES.map((k) => `${k} ${r.styles[k].mark} alive ${r.styles[k].alive}`).join(' · ') + (safe.includes(r) ? '' : '   (worse than the rules for some)'));
+    if (!own) return console.log(`  would take: margin ${pick.c} (${pick.score} against the rules' ${rules.score}); ${src} examined, best.json left as it is`);
     const b = JSON.parse(readFileSync(`${out}/best.json`, 'utf8')); b.prior = pick.c; b.sweep = { score: pick.score, rules: rules.score }; writeFileSync(`${out}/best.json`, JSON.stringify(b));
     console.log(`  taken: margin ${pick.c} (${pick.score} against the rules' ${rules.score}) → ${out}/best.json`);
   };
