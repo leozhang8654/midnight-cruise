@@ -14,7 +14,8 @@
 // It starts from the rule-based controller (js/dda.js), which runs alongside without touching the game. For each knob the
 // network's first choice is "as the rules would set it"; the others are settings of its own. A setting of its own has to be
 // expected to turn out better than the rules' by a margin (policy.prior) before it is taken, so where the network has found
-// nothing better the game is steered exactly as the rules would steer it.
+// nothing better the game is steered exactly as the rules would steer it. (The same margin then holds a knob to the choice
+// it is on: it does not go back and forth over a small difference.)
 // Whatever the network chooses, the rails (rails() below) keep the game from getting harder in a way that would feel unfair.
 // The same class runs in the browser (js/main.js, with ?dda=2), in the test bench (tools/sim/algos.mjs: 'rl') and in training.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -23,7 +24,7 @@ import { PACE_MAX, lvOf, easeIs, healLeft } from './game.js';
 import { Dda } from './dda.js';
 
 export const RL = {
-  VER: 5, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 28,
+  VER: 5, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
   // a run starts part-way up, at a level in the middle that shows what the driver can do (unless the player chose a starting
   // level, or has never finished a run): from there the level is hurried up for the good driver and brought back down for
   // the one it is too much for
@@ -38,8 +39,9 @@ const pct = (v, d = 0.5) => (v === null || v === undefined ? d : v / 100);
 export const KNOBS = ['pace', 'see', 'room', 'police', 'supply'];
 
 // what the network sees: all of it already known to the game (the observer's estimate, the recent hits and what dealt them,
-// where the run and the knobs stand, what the rules would set) · ez: the four parts of the easing as they are set
-export function features(s, g, t, rate, ez, rRate = 1, rEase = 0) {
+// where the run and the knobs stand, what the rules would set, which way each knob last moved and how lately) · ez: the four
+// parts of the easing as they are set · mv: for each knob [which way it last moved (−1, 0, 1), game time] (see moved())
+export function features(s, g, t, rate, ez, rRate = 1, rEase = 0, mv = null) {
   const ages = s.hitAges, pol = s.hitPolice || [], p = s.parts || {};
   let trouble = 0, byPol = 0, recent = 0, last = 120;
   for (let i = 0; i < ages.length; i++) { const a = ages[i], w = Math.exp(-a / RL.FADE); trouble += w; if (pol[i]) byPol += w; if (a < 30) recent++; if (a < last) last = a; }
@@ -50,6 +52,7 @@ export function features(s, g, t, rate, ez, rRate = 1, rEase = 0) {
     Math.min(1.6, lvOf(g) / 25), g.lives < 2 ? 1 : 0, g.nstock / GAME.nitroMax, healLeft(g) / 2, Math.min(1, t / 600), (g.lv0 || 0) / GAME.lvCap,
     rate / PACE_MAX, ez[0], ez[1], ez[2], ez[3], rRate / PACE_MAX, rEase,
     s.avoidRate === null || s.avoidRate === undefined ? 0.8 : s.avoidRate, s.reactMs === null || s.reactMs === undefined ? 0.4 : Math.min(1.5, s.reactMs / 1000),
+    ...KNOBS.map((_, h) => (mv ? mv[h][0] * Math.max(0, 1 - (t - mv[h][1]) / RL.FRESH) : 0)),
   ];
 }
 
@@ -72,8 +75,15 @@ export const HEADS = OWN.map((a) => 1 + a.length), OFF = HEADS.map((_, h) => HEA
 // a choice for every knob, as one number (0 = everything as the rules) ⇄ as a list, a knob each
 export const split = (k) => { const c = new Array(HEADS.length); for (let h = HEADS.length - 1; h >= 0; h--) { c[h] = k % HEADS[h]; k = Math.floor(k / HEADS[h]); } return c; };
 export const join = (c) => c.reduce((k, v, h) => k * HEADS[h] + v, 0);
-// → the choice to take · c: the margin by which a setting of the network's own has to beat the rules'
-export const best = (q, c = 0) => join(HEADS.map((n, h) => { let b = 0, v = q[OFF[h]] + c; for (let i = 1; i < n; i++) if (q[OFF[h] + i] > v) { v = q[OFF[h] + i]; b = i; } return b; }));
+// → the choice to take · c: the margin by which another choice has to beat the one a knob is on before it is taken · last: the
+// choice each knob is on (as split() gives it; at the start of a run, and where it is left out, the rules': so a setting of
+// the network's own has to beat the rules' by c to be taken up, and the rules' has to beat it by c to be gone back to. With
+// the margin always on the rules' side, as it was, a knob at a setting of its own went back and forth wherever the two were
+// about c apart.)
+export const best = (q, c = 0, last = null) => join(HEADS.map((n, h) => { const on = last ? last[h] : 0; let b = on, v = q[OFF[h] + on] + c; for (let i = 0; i < n; i++) if (i !== on && q[OFF[h] + i] > v) { v = q[OFF[h] + i]; b = i; } return b; }));
+// keep mv (see features()) up to date: the knobs went from [rate0, ez0] to [rate1, ez1] at game time t
+export const fresh = () => KNOBS.map(() => [0, -1e9]);
+export const moved = (mv, rate0, ez0, rate1, ez1, t) => { const m = Math.sign(rate1 - rate0); if (m) mv[0] = [m, t]; for (let i = 0; i < 4; i++) { const e = Math.sign(ez1[i] - ez0[i]); if (e) mv[i + 1] = [e, t]; } };
 // one step from where a knob is towards where it should be
 const toward = (v, to, step) => (to > v ? Math.min(to, v + step) : Math.max(to, v - step));
 // where choice k puts the knobs now: [pace, [see, room, police, supply]] · rRate, rEase: what the rules would set. (As the
@@ -124,7 +134,7 @@ export const hitAge = (s) => { let m = Infinity; for (const a of s.hitAges) if (
 export class DdaRl {
   // observer: the SkillObserver watching the same timeline · policy: the trained network · firstRun: this player has never finished a run
   constructor(observer, policy, { firstRun = false } = {}) { this.ob = observer; this.policy = policy; this.rules = new Dda(observer); this.newRun(firstRun); }
-  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.ez = [0, 0, 0, 0]; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; }
+  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.ez = [0, 0, 0, 0]; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; this.last = split(0); this.mv = fresh(); }
   // (the easing of the road as one number, as js/dda.js has it: for the displays)
   get ease() { return +((this.ez[0] + this.ez[1] + this.ez[2]) / 3).toFixed(3); }
   // t: seconds of game time into the run · g: the game state now → what to set now: { rate?, ease? (its four parts) }, or null for no change
@@ -135,13 +145,15 @@ export class DdaRl {
     const R = this.rules, r0 = R.rate, e0 = R.ease;
     this.next = t + RL.DECIDE; R.decide(t);                   // (the rules keep their own count; what they would set is this.rules.rate and .ease)
     if (t < (this.first ? RL.QUIET_FIRST : RL.QUIET)) return null;
-    const s = this.ob.snapshot(), x = features(s, g, t, this.rate, this.ez, R.rate, R.ease), k = capK(best(values(this.policy, x), this.policy.prior || 0), g);
+    const s = this.ob.snapshot(), x = features(s, g, t, this.rate, this.ez, R.rate, R.ease, this.mv), k0 = best(values(this.policy, x), this.policy.prior || 0, this.last), k = capK(k0, g);
+    this.last = split(k0);
     const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, R.rate, R.ease), { t, g, k, hitAge: hitAge(s), r0, e0 }), out = {};
+    moved(this.mv, this.rate, this.ez, rate, ez, t);
     if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); if (rate < this.rate) this.downAt = t; this.rate = rate; out.rate = rate; }
-    let moved = false;
-    for (let i = 0; i < 4; i++) if (ez[i] !== this.ez[i]) { this._log(t, KNOBS[i + 1], this.ez[i], ez[i], s); this.easeAt = t; moved = true; }
-    if (moved) { this.ez = ez; out.ease = ez.slice(); }
-    if (out.rate !== undefined || moved) { this.sent = 1; return out; }
+    let eased = false;
+    for (let i = 0; i < 4; i++) if (ez[i] !== this.ez[i]) { this._log(t, KNOBS[i + 1], this.ez[i], ez[i], s); this.easeAt = t; eased = true; }
+    if (eased) { this.ez = ez; out.ease = ez.slice(); }
+    if (out.rate !== undefined || eased) { this.sent = 1; return out; }
     return null;
   }
   // [seconds into the run, what, from, to, why, the level then]: the same rows as js/dda.js keeps

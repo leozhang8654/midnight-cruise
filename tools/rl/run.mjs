@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, easeIs } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo, capK, rails, hitAge } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
@@ -74,7 +74,7 @@ export class Run {
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
       first, rate: 1, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
-      acc: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]) }); // the score of the step in progress
+      acc: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
   rnd() {
@@ -114,7 +114,7 @@ export class Run {
         else if (t >= this.next) {
           this.r0 = this.rules.rate; this.e0 = this.rules.ease;
           this.next = t + RL.DECIDE; this.rules.decide(t);
-          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { const s = this.ob.snapshot(); this.hitAge = hitAge(s); this.mid = true; return { x: features(s, g, t, this.rate, this.ez, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
+          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { const s = this.ob.snapshot(); this.hitAge = hitAge(s); this.mid = true; return { x: features(s, g, t, this.rate, this.ez, this.rules.rate, this.rules.ease, this.mv), r: this._settle(false), done: false }; }
         }
       }
       this._drive();
@@ -123,7 +123,7 @@ export class Run {
   _set(rate, ez) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (ez && !easeIs(g, ez)) this.tl.add('ease', this.T, { e: ez.slice() }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
   // (within the rails of js/dda-rl.js, as in the game)
-  act(k) { const g = this.st.g; k = capK(k, g); const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ez); }
+  act(k) { const g = this.st.g; this.lastC = split(k); k = capK(k, g); const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ez); }
   // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure) · ease: the four parts,
   // or one number for all of them
   set(rate, ease) {
@@ -135,6 +135,7 @@ export class Run {
     d.forEach((m, i) => { if (!m) return; this.moves++; const [was, at] = this.lastMove[i]; if (was && was !== m && this.t - at < REWARD.FLIP_T) flip |= i ? 2 : 1; this.lastMove[i] = [m, this.t]; });
     this.acc -= REWARD.MOVE * ((d[0] ? 1 : 0) + (d.slice(1).some((m) => m) ? 1 : 0)) + REWARD.FLIP * ((flip & 1) + (flip >> 1));
     if (rate < this.rate) this.downAt = this.st.g.gt;
+    moved(this.mv, this.rate, this.ez, rate, ez, this.st.g.gt);
     const eased = d.slice(1).some((m) => m);
     if (eased) this.easeAt = this.st.g.gt;
     if (d[0] || eased) { const r = d[0] ? rate : NaN; this.rate = rate; this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }

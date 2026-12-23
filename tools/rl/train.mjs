@@ -45,9 +45,9 @@ if (!isMainThread) {
   const { Run, REWARD, randomStyle } = await import('./run.mjs');
   const net = new MLP(SIZES);
   const q = (x) => net.forward(x);
-  let prior = 0;                                     // (the margin by which the network's own setting has to beat the rules': see best() in js/dda-rl.js)
-  const top = (o) => best(o, prior);
-  const worth = (o) => { const c = split(top(o)); let v = o[NQ] * V_SCALE; for (let h = 0; h < c.length; h++) v += o[OFF[h] + c[h]]; return v; };
+  let prior = 0;                                     // (the margin by which another choice has to beat the one a knob is on: see best() in js/dda-rl.js)
+  const top = (o, last) => best(o, prior, last);            // (last: the choice each knob is on: the run's .lastC)
+  const worth = (o, last) => { const c = split(top(o, last)); let v = o[NQ] * V_SCALE; for (let h = 0; h < c.length; h++) v += o[OFF[h] + c[h]]; return v; };
   // the settings tried out from the decision `run` stands at → { ks: the settings, g: what each came to }
   const lookAhead = (run, k0, depth, tail) => {
     const c0 = split(k0), ks = [k0], g = [];
@@ -59,7 +59,7 @@ if (!isMainThread) {
         const d = f.toDecision(); G += disc * d.r; disc *= REWARD.GAMMA;
         if (d.done) break;
         const o = q(d.x);
-        if (h === depth + tail - 1) G += disc * worth(o); else if (h >= depth - 1) kk = top(o);
+        if (h === depth + tail - 1) G += disc * worth(o, f.lastC); else if (h >= depth - 1) kk = top(o, f.lastC);
       }
       g.push(G);
     }
@@ -79,9 +79,9 @@ if (!isMainThread) {
       if (j.ctl === 'fixed') { run.set(run.rate, run.ez); continue; }
       if (j.ctl === 'rules') { run.act(0); continue; }                    // (choice 0: both knobs as the rules would set them)
       const o = q(d.x);
-      if (rnd() < j.search) samples.push({ x: d.x, ...lookAhead(run, top(o), j.depth, j.tail) });
+      if (rnd() < j.search) samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) });
       if (!roam && rnd() < j.eps) { roam = 3 + Math.floor(rnd() * 8); roamK = Math.floor(rnd() * NK); }
-      if (roam) { roam--; run.act(roamK); } else run.act(top(o));
+      if (roam) { roam--; run.act(roamK); } else run.act(top(o, run.lastC));
     }
     const r = run.result();
     parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, R, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: j.lv || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
