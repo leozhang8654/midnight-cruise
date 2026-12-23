@@ -25,10 +25,12 @@ import { Dda } from './dda.js';
 
 export const RL = {
   VER: 5, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
-  // a run starts part-way up, at a level in the middle that shows what the driver can do (unless the player chose a starting
-  // level, or has never finished a run): from there the level is hurried up for the good driver and brought back down for
-  // the one it is too much for
-  START: 3,
+  // a run starts a little way up (unless the player chose a starting level, or has never finished a run): from there the
+  // level is hurried up for the good driver and brought back down for the one it is too much for. (Level 1: with the
+  // simulated players a weak driver's run is then over within the first minute about as often as in the plain game, one
+  // run in eight to ten, though the first knock-out comes sooner: within 45 s in 27% of runs against 19%. From level 2 one
+  // run in five is over within the minute. A good driver is on the fastest climb within seconds either way.)
+  START: 1,
   // the rails (see rails() below): seconds without a hit before anything is made harder, seconds between two steps of taking the
   // easing away, seconds a pace that came down stays down, and the fastest climb allowed: [seconds into the run, level] (the
   // design's levels for an expert), looked CEIL_AHEAD s ahead
