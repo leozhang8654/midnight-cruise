@@ -1,6 +1,7 @@
 // MIDNIGHT CRUISE — 1986 · boot, master clock, render loop, inspection API.
 import * as THREE from '../vendor/three.module.min.js';
 import { SEED } from './cue.js';
+import { easeIs } from './game.js';
 import { Timeline, CANONICAL } from './timeline.js';
 import { World } from './world.js';
 import { Title } from './title.js';
@@ -76,14 +77,17 @@ app.addEvent = (type, data = {}) => {
   audio.send(ev);
   return ev;
 };
+// the level a run starts at: the one chosen in the settings; with the learned difficulty (?dda=2) and none chosen, part-way up
+// (RL.START), except on a player's very first run
+const startLv = () => (app.startLv | 0) || (ddaKind === '2' && !ddaFirst ? RL.START : 0);
 app.start = () => {
   const ph = tl.phaseAt(now());
-  if (ph.phase === 'home') { if (ph.ht > 0.45) app.addEvent('start'); return; }   // from the home screen: straight into a new run
+  if (ph.phase === 'home') { if (ph.ht > 0.45) { if (ddaKind === '2') app.addEvent('diff', { lv: startLv() }); app.addEvent('start'); } return; }   // from the home screen: straight into a new run
   if (ph.phase !== 'idle') return;
   // each visit gets its own traffic (the seed travels with the start event, so replays stay exact); ?seed= pins it,
   // ?free=1 is the plain cruise with no traffic
   const seed = Q.has('seed') ? +Q.get('seed') | 0 : (Math.random() * 0x7fffffff) | 0;
-  app.addEvent('start', { seed, free: Q.get('free') === '1' ? 1 : 0, lv: app.startLv | 0 });
+  app.addEvent('start', { seed, free: Q.get('free') === '1' ? 1 : 0, lv: startLv() });
   audio.start(perfScene, () => tl.serialize());
 };
 
@@ -106,18 +110,28 @@ try { ddaFirst = !localStorage.getItem('mc-dda-played'); } catch (_) { /* no sto
 function ddaStep() {
   if (skill.run !== ddaRun) {                 // a new run
     ddaRun = skill.run; dda.newRun(ddaFirst);
-    if (ddaRun && ddaFirst) { ddaFirst = false; try { localStorage.setItem('mc-dda-played', '1'); } catch (_) { /* ignore */ } }
+    if (ddaRun && ddaFirst) {
+      ddaFirst = false; try { localStorage.setItem('mc-dda-played', '1'); } catch (_) { /* ignore */ }
+      if (ddaKind === '2') app.addEvent('diff', { lv: startLv() });       // (the runs after the very first start part-way up, also one restarted from the pause menu)
+    }
   }
   const g = skill.lastG;
   if (!ddaRun || !g || g.over) return;
   const r = dda.decide(g.gt, g);
   if (!r) return;
   if (r.rate !== undefined && r.rate !== (g.lvR ?? 1)) app.addEvent('pace', { rate: r.rate });
-  if (r.ease !== undefined && r.ease !== (g.ez || 0)) app.addEvent('ease', { e: r.ease });
+  if (r.ease !== undefined && !easeIs(g, r.ease)) app.addEvent('ease', { e: r.ease });
 }
-// (should the observer or the controller ever stop with an error, nobody is left to take a hurried pace back: back to the usual one.
-// The easing stays as it is: it only makes things kinder.)
-function ddaSafe() { try { if (dda && (skill.lastG?.lvR ?? 1) > 1) app.addEvent('pace', { rate: 1 }); } catch (_) { /* nothing more to do */ } }
+// (should the observer or the controller ever stop with an error, nobody is left to take a hurried pace back or to stop a level
+// that is being brought down: back to the usual pace, or a hold.
+// The easing stays as it is, it only makes things kinder; but a supply made scarce goes back to the usual.)
+function ddaSafe() {
+  try {
+    const g = skill.lastG, r = g?.lvR ?? 1;
+    if (dda && (r > 1 || r < 0)) app.addEvent('pace', { rate: r > 1 ? 1 : 0 });
+    if (dda && g && g.ezS < 0) app.addEvent('ease', { e: [g.ezT || 0, g.ezG || 0, g.ezP || 0, 0] });
+  } catch (_) { /* nothing more to do */ }
+}
 // run statistics for tuning the difficulty (js/telemetry.js): read-only, and switched off in tools / captures
 const telemetry = Q.has('capture') || Q.has('events') || Q.get('script') ? null : new Telemetry(app, { mobile, Q });
 if (telemetry) telemetry.mount();
@@ -219,7 +233,7 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
-  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease }) } : null,
+  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease, parts: dda.ez ? dda.ez.slice() : null }) } : null,
   skill: () => skill.snapshot(), skillSummary: () => skill.summary() ?? skill.lastSummary ?? null,
   telemetry,
 };

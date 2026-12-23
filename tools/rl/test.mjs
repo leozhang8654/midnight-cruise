@@ -8,15 +8,15 @@
 import { Run } from './run.mjs';
 import { MLP, rng32 } from './nn.mjs';
 import { drive } from '../sim/drivers.mjs';
-import { DdaRl, best, values, ceilAt, RL, NP, NE } from '../../js/dda-rl.js';
+import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 let bad = 0; const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
-const net = new MLP([RL.N_OBS, 32, 32, NP + NE], rng32(5), 3), P = { ...net.toJSON(6), prior: 0.6 }, same = (a, b) => ['final', 'hits', 'lvEnd', 'score', 'rewinds', 'firstOver'].every((k) => a[k] === b[k]);
+const net = new MLP([RL.N_OBS, 32, 32, NQ], rng32(5), 3), P = { ...net.toJSON(6), prior: 0.6 }, same = (a, b) => ['final', 'hits', 'lvEnd', 'score', 'rewinds', 'firstOver'].every((k) => a[k] === b[k]);
 for (const [style, seed] of [['novice', 1000], ['fumbler', 8919], ['learner', 16838], ['touch', 24757], ['expert', 1000]]) {
   const ob = new SkillObserver(), rl = new DdaRl(ob, P);
   const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => rl.decide(o.g.gt, o.g) }) } });
   const run = new Run({ seed, style }); let copy = null, moves = [], agree = true;
-  for (;;) { const d = run.toDecision(150); if (d.done || d.cut) break; const k = best(values(P, d.x), P.prior); agree &&= k === best(Array.from(net.forward(d.x)), P.prior); if (run.t > 60 && !copy) copy = run.fork(); if (copy) moves.push(k); run.act(k); }
+  for (;;) { const d = run.toDecision(150); if (d.done || d.cut) break; const k = best(values(P, d.x), P.prior, run.lastC); agree &&= k === best(Array.from(net.forward(d.x)), P.prior, run.lastC); if (run.t > 60 && !copy) copy = run.fork(); if (copy) moves.push(k); run.act(k); }
   const b = run.result();
   ok(same(a, b) && rl.log.length === b.moves, `${style} ${seed}: practice run = bench driver (ends ${b.final ?? 'alive'}, ${b.hits} hits, level ${b.lvEnd}, ${b.moves} knob moves)`);
   ok(agree, `${style} ${seed}: game and trainer pick the same choices`);
@@ -26,25 +26,37 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   const ob = new SkillObserver(), F = { ...P, prior: 1e9 }, rl = new DdaRl(ob, F);
   const a = drive(seed, 200, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => rl.decide(o.g.gt, o.g) }) } });
   const run = new Run({ seed, style }); let follows = true;
-  for (;;) { const d = run.toDecision(200); if (d.done || d.cut) break; const k = best(values(F, d.x), F.prior); run.act(k); follows &&= k === 0 && run.rate === run.rules.rate && run.ease === run.rules.ease; }
+  for (;;) { const d = run.toDecision(200); if (d.done || d.cut) break; const k = best(values(F, d.x), F.prior, run.lastC); run.act(k); follows &&= k === 0 && run.rate === run.rules.rate && run.ez.every((v) => v === run.rules.ease); }
   const b = run.result();
-  ok(follows && same(a, b) && rl.log.length === b.moves && rl.log.length === rl.rules.log.length, `${style} ${seed}: held to the rules, it steers as the rules do (${b.moves} knob moves, pace ${run.rate}, easing ${run.ease} at the end)`);
+  const nP = (L) => L.filter((r) => r[1] === 'pace').length;      // (the rules log the easing as one move, the learned controller its four parts)
+  ok(follows && same(a, b) && rl.log.length === b.moves && nP(rl.log) === nP(rl.rules.log) && rl.log.length - nP(rl.log) === 4 * (rl.rules.log.length - nP(rl.rules.log)), `${style} ${seed}: held to the rules, it steers as the rules do (${b.moves} knob moves, pace ${run.rate}, easing ${run.ease} at the end)`);
 }
 {
-  // (one layer: the fastest pace and no easing always look best by far …
+  // (one layer: the fastest pace, no easing of any kind and the scarcest supply always look best by far …
   // (… and full easing for the first seconds after a hit, none straight after: input 10 is the time since the last hit, over 120 s)
-  const b = new Array(NP + NE).fill(0), w = new Array(RL.N_OBS * (NP + NE)).fill(0); b[NP - 1] = 9; b[NP + 1] = 9; b[NP + NE - 1] = 10; w[(NP + NE - 1) * RL.N_OBS + 10] = -20;
-  const PUSHY = { prior: 0, layers: [{ n: RL.N_OBS, m: NP + NE, w, b }] };
+  const b = new Array(NQ).fill(0), w = new Array(RL.N_OBS * NQ).fill(0); b[HEADS[0] - 1] = 9;
+  for (let h = 1; h < HEADS.length; h++) { const full = OFF[h] + HEADS[h] - 1; b[OFF[h] + 1] = 9; b[full] = 10; w[full * RL.N_OBS + 10] = -20; }
+  const PUSHY = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] };
   for (const [style, seed] of [['novice', 1000], ['average', 8919], ['touch', 24757], ['expert', 1000]]) {
     const ob = new SkillObserver(), rl = new DdaRl(ob, PUSHY), lv = [];
     const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); lv.push([o.g.gt, o.lv, rl.rate]); return r; } }) } });
-    const sinceHit = (t) => Math.min(...a.hitT.filter((h) => h < t - 1).map((h) => t - h), Infinity), E = rl.log.filter((r) => r[1] === 'ease'), P = rl.log.filter((r) => r[1] === 'pace'), up = P.filter((r) => r[3] > r[2]), off = E.filter((r) => r[3] < r[2]);
+    const sinceHit = (t) => Math.min(...a.hitT.filter((h) => h < t - 1).map((h) => t - h), Infinity), E = rl.log.filter((r) => r[1] !== 'pace'), P = rl.log.filter((r) => r[1] === 'pace'), up = P.filter((r) => r[3] > r[2]), off = E.filter((r) => r[3] < r[2]);
     // (the log keeps whole seconds, the bench's hit times are a touch later than the game's: a second of slack each way)
     const calm = [...up, ...off].every((r) => sinceHit(r[0]) >= RL.CALM - 2), steps = up.every((r) => r[3] - r[2] <= RL.RATE_STEP + 1e-9);
-    const slow = off.every((r) => { const i = E.indexOf(r); return !i || r[0] - E[i - 1][0] >= RL.EASE_WAIT - 1; }), stay = up.every((r) => P.filter((q) => q[3] < q[2] && q[0] <= r[0]).every((q) => r[0] - q[0] >= RL.UP_WAIT - 1));
+    const slow = off.every((r) => E.every((q) => q[0] >= r[0] || r[0] - q[0] >= RL.EASE_WAIT - 1)), stay = up.every((r) => P.filter((q) => q[3] < q[2] && q[0] <= r[0]).every((q) => r[0] - q[0] >= RL.UP_WAIT - 1));
     // (over the fastest climb the pace is the usual one at most: half a level of slack for the 5 s between decisions)
     const over = Math.max(0, ...lv.filter(([, , r]) => r > 1).map(([t, l]) => l - ceilAt(t)));
     ok(calm && steps && slow && stay && over < 0.5, `${style} ${seed}: a network that only pushes is kept on the rails (${up.length} pace rises, ${off.length} steps of easing taken away, ${a.hits} hits; faster than usual at most ${over.toFixed(2)} of a level over the fastest climb)${calm ? '' : ' HARDER AFTER A HIT'}${steps ? '' : ' PACE JUMP'}${slow ? '' : ' EASING YANKED'}${stay ? '' : ' SEE-SAW'}`);
   }
+}
+{
+  // the margin holds a knob to the choice it is on, whichever that is (and to the rules' at the start of a run)
+  const q = new Array(NQ).fill(0); q[OFF[0] + 1] = 0.4;
+  const on1 = split(0); on1[0] = 1; q[OFF[0]] = 0.3;
+  ok(best(q, 0.5) === 0 && best(q, 0) === join(on1) && split(best(q, 0.5, on1))[0] === 1 && (q[OFF[0]] = 1, split(best(q, 0.5, on1))[0] === 0), 'the margin holds a knob to its choice: not taken up for less, not gone back from for less');
+  // what the network sees of the knobs' last moves: which way, fading to nothing over RL.FRESH s
+  const ob = new SkillObserver(), g = { gt: 100, lives: 2, nstock: 0, nHl: 8 }, mv = fresh(); moved(mv, 1, [0, 0, 0, 0], 0, [0.5, 0, 0, 1], 90);
+  const x = features(ob.snapshot(), g, 100, 0, [0.5, 0, 0, 1], 1, 0, mv), tail = x.slice(-5), near = (a, b) => Math.abs(a - b) < 1e-9, f = 1 - 10 / RL.FRESH;
+  ok(x.length === RL.N_OBS && near(tail[0], -f) && near(tail[1], f) && tail[2] === 0 && tail[3] === 0 && near(tail[4], f) && features(ob.snapshot(), g, 100 + RL.FRESH, 0, [0.5, 0, 0, 1], 1, 0, mv).slice(-5).every((v) => v === 0), `the network sees the last moves of the knobs (${tail.map((v) => +v.toFixed(2)).join(' ')})`);
 }
 console.log(bad ? `${bad} FAILED` : 'all ok'); process.exit(bad ? 1 : 0);

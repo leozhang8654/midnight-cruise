@@ -26,7 +26,7 @@ const K = { pid: 'mc86.pid', pkey: 'mc86.pkey', share: 'mc86.share', noticed: 'm
 const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } };
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15); return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
-const r1 = (x) => Math.round(x * 10) / 10;
+const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };   // (local, never sent: only for "twice a day")
 
 // which trained network drives the learned controller: a short word (letters, digits, . _ -), or nothing
@@ -91,9 +91,10 @@ export class Telemetry {
     const gtOf = (e) => r1(Math.max(0, st.g.gt - Math.max(0, T - e.t)));      // seconds of game time into the run when e happened
     // where the two difficulty knobs stand now, noted when it is not what was noted last (both turned at once: one row)
     const knob = (at) => {
-      const k = this.cur.knobs, rate = st.g.lvR ?? 1, ease = st.g.ez || 0, last = k[k.length - 1];
-      if (!last ? rate === 1 && ease === 0 : last[1] === rate && last[2] === ease) return;
-      if (last && last[0] === at) { last[1] = rate; last[2] = ease; } else if (k.length < MAX_KNOBS) k.push([at, rate, ease]);
+      // (the easing as one number; where its four parts were set apart, they follow: see, room, police, supply)
+      const g = st.g, k = this.cur.knobs, rate = g.lvR ?? 1, ease = r2(g.ez || 0), ez = [g.ezT || 0, g.ezG || 0, g.ezP || 0, g.ezS || 0], row = ez.every((v) => v === ez[0]) ? [rate, ease] : [rate, ease, ...ez], last = k[k.length - 1];
+      if (!last ? rate === 1 && ease === 0 && row.length === 2 : last.length === row.length + 1 && row.every((v, i) => last[i + 1] === v)) return;
+      if (last && last[0] === at) k[k.length - 1] = [at, ...row]; else if (k.length < MAX_KNOBS) k.push([at, ...row]);
     };
     for (const e of evs) {
       if (e.k === 'run') { if (this.cur) this._finish(this.cur.over ? this.cur.cause : 'quit'); if (!st.g.free) this._start(tl, T, st); }

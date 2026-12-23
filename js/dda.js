@@ -2,7 +2,7 @@
 // Dynamic difficulty: the game follows the driver (DDA roadmap, stage four).
 //
 // It decides from what the skill observer (js/skill.js) sees, and steers the game through two timeline events only:
-//   'pace' { rate }: the threat level climbs at rate × the usual one-every-20-seconds from then on (0 holds it; it never comes down)
+//   'pace' { rate }: the threat level climbs at rate × the usual one-every-20-seconds from then on (0 holds it; these rules never bring it down)
 //   'ease' { e }:    0 … 1, how much the road is eased (more time to react, longer warnings, more room between rows, longer
 //                    pauses between attacks, more road before each wanted star: EASE in js/game.js)
 // Both only shape what is still to come, so everything the game guarantees stays as it is: warnings already given keep their

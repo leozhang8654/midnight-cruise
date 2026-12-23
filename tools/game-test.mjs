@@ -124,6 +124,23 @@ let crashT;
     ok('three nitro bursts cool the heat: five stars stay through two bursts, the third takes two of them', s0 === 5 && s2 === 5 && s3 === 5 - GAME.clearDrop && ks === 'nuse,nuse,clear', `${s0} → ${s2} → ${s3} (${ks})`);
     const d2 = back(), want = GAME.starAt[3] - GAME.starAt[2] - 90;
     ok('after that the next star comes back with the road, as it did the first time', Math.abs(d2 - want) < 120, `four stars again ${d2.toFixed(0)} units later (${want} expected)`); }
+  // higher up the nitro stays plentiful, but not every burst gives the lost life back, and the bursts stop cooling the heat
+  { const { healEvery, healLeft, nitroNeed } = await import('../js/game.js');
+    const run = (lv0) => { const g = freshGame(5, 0, Math.min(lv0, GAME.lvCap)); g.genU = 1e12; g.lvB = lv0; g.lvT = 0; g.lvR = 0; const out = [],      // (the level held at lv0)
+      step = (n, nitro = 0) => { for (let i = 0; i < n; i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: 90, brk: 0, nitro }, out); }; step(240); return { g, out, step, burst: () => { const n = out.length; step(240, 1); step(240, 0); return out.slice(n).map((e) => e.k).filter((k) => ['shake', 'noheal', 'nuse', 'clear'].includes(k)).join(','); } }; };
+    const [L2, L3] = GAME.healLv;
+    ok('a nitro charge never takes more than nitroLvMax times the cells of the first', nitroNeed(40) === GAME.nitroCells * GAME.nitroLvMax && nitroNeed(40) <= nitroNeed(0) * 2 && nitroNeed(2) > nitroNeed(0), `${nitroNeed(0)} cells at level 0, ${nitroNeed(40)} at level 40`);
+    ok('how often a burst gives the life back: every time low down, every second, then every third higher up', healEvery(0) === 1 && healEvery(L2 - 0.01) === 1 && healEvery(L2) === 2 && healEvery(L3 - 0.01) === 2 && healEvery(L3) === 3);
+    const lo = run(0); lo.g.lives = 1; const a1 = lo.burst(); lo.g.lives = 1; const a2 = lo.burst();
+    ok('low down every burst gives the life back', a1.startsWith('shake') && a2.startsWith('shake') && lo.g.lives === 2, `${a1} · ${a2}`);
+    const hi = run(L2); const r0 = healLeft(hi.g); hi.g.lives = 1; const b1 = hi.burst(), l1 = hi.g.lives, w1 = healLeft(hi.g); hi.g.lives = 1; const b2 = hi.burst(), l2 = hi.g.lives, w2 = healLeft(hi.g); const b3 = hi.burst(), l3 = hi.g.lives, w3 = healLeft(hi.g);
+    ok(`from level ${L2}: the first burst of a run gives the life back, the next one does not, the one after does`, r0 === 0 && b1 === 'shake' && l1 === 2 && w1 === 1 && b2 === 'noheal' && l2 === 1 && w2 === 0 && b3 === 'shake' && l3 === 2 && w3 === 1, `${b1} · ${b2} · ${b3}`);
+    const full = run(L2); full.burst(); full.burst(); const wf = healLeft(full.g); full.g.lives = 1; const b4 = full.burst();
+    ok('bursts fired with no life lost count too: the next one that is needed gives it back', wf === 0 && b4 === 'shake' && full.g.lives === 2);
+    const top = run(L3); top.g.lives = 1; const c1 = top.burst(); top.g.lives = 1; const c2 = top.burst(), c3 = top.burst(), c4 = top.burst();
+    ok(`from level ${L3} it is every third burst`, c1 === 'shake' && c2 === 'noheal' && c3 === 'noheal' && c4 === 'shake' && top.g.lives === 2, `${c1} · ${c2} · ${c3} · ${c4}`);
+    const cool = run(GAME.coolLv); cool.g.gd = GAME.starAt[4] + 10; cool.step(240); const s0 = cool.g.star; const k = [cool.burst(), cool.burst(), cool.burst(), cool.burst()].join(',');
+    ok(`from level ${GAME.coolLv} the bursts no longer cool the heat`, s0 === 5 && cool.g.star === 5 && !k.includes('nuse') && !k.includes('clear'), `${s0}★ → ${cool.g.star}★ after four bursts`); }
   // the threat level: one more every lvEvery seconds, never down; from starFloorLv it keeps the stars from falling to one
   { const g = freshGame(5); g.genU = 1e12; const out = [], step = (n, nitro = 0) => { for (let i = 0; i < n; i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: 90, brk: 0, nitro }, out); };
     step(Math.round(240 * (GAME.lvEvery * GAME.starFloorLv[1] + 1)));
@@ -508,14 +525,28 @@ let crashT;
   ok('pace 0 holds the level where it was', Math.abs(lvOf(hold.g) - lvOf(g0)) < 0.01 && hold.g.lvN === Math.floor(lvOf(g0)), `${lvOf(g0).toFixed(2)} → ${lvOf(hold.g).toFixed(2)}`);
   const fast = at([...base.ev, { type: 'pace', t: T1, rate: 2 }], T1 + 20), gf = fast.g;
   ok('pace 2 climbs twice as fast from that moment, with no jump', Math.abs(lvOf(gf) - (lvOf(g0) + 2 * (gf.gt - g0.gt) / GAME.lvEvery)) < 0.02, `${lvOf(g0).toFixed(2)} → ${lvOf(gf).toFixed(2)} in ${(gf.gt - g0.gt).toFixed(1)} s`);
-  const down = at([...base.ev, { type: 'pace', t: T1, rate: -3 }], T2);
-  ok('a negative pace is taken as 0: the level never comes down', down.g.lvR === 0 && lvOf(down.g) >= lvOf(g0) - 1e-9);
+  const down = at([...base.ev, { type: 'pace', t: T1, rate: -1 }], T1 + 20), gd = down.g;
+  ok('a negative pace brings the level back down, with no jump', Math.abs(lvOf(gd) - (lvOf(g0) - (gd.gt - g0.gt) / GAME.lvEvery)) < 0.02 && gd.lvN === Math.floor(lvOf(gd)), `${lvOf(g0).toFixed(2)} → ${lvOf(gd).toFixed(2)} in ${(gd.gt - g0.gt).toFixed(1)} s`);
+  const floor = at([...base.ev, { type: 'pace', t: T1, rate: -9 }], T2), up = at([...base.ev, { type: 'pace', t: T1, rate: -9 }, { type: 'pace', t: T2, rate: 1 }], T2 + 20);
+  ok('… at four levels in twenty seconds at the fastest, and never under 0; from there it climbs again', floor.g.lvR === -4 && lvOf(floor.g) === 0 && floor.g.lvN === 0 && Math.abs(lvOf(up.g) - (up.g.gt - floor.g.gt) / GAME.lvEvery) < 0.02, `${lvOf(floor.g)} → ${lvOf(up.g).toFixed(2)}`);
+  { const t = new Timeline(); t.load([...base.ev, { type: 'pace', t: T1, rate: -4 }]); t.stateAt(T2); const lv = t.gameEvents(T1, T2).filter((e) => e.k === 'level');
+    ok('a level on the way down is told apart from a level reached (no alarm for it)', lv.length >= 1 && lv.every((e) => e.up === 0) && t.gameEvents(0, T1).filter((e) => e.k === 'level').every((e) => e.up === 1), `${lv.length} down`); }
+  { // the level thrown up and down late in a run: the traffic's wander must keep turning at its rate for the level (what the forecast reckons with)
+    const { sway, jink } = await import('../js/game.js'), long = play(4242, 200, { nitro: true }), flips = []; for (let t = 150, k = 0; t < 195; t += 5, k++) flips.push({ type: 'pace', t: C + t, rate: k % 2 ? -4 : 4 });
+    const t = new Timeline(); t.load([...long.ev, ...flips]); let worst = 0, naive = 0, prev = null;
+    for (let T = C + 150; T < C + 195; T += 1 / 60) { const g = t.stateAt(T).g, lv = lvOf(g), cur = [g.gt, sway(1, 3, g.gt, lv, 0, g.lv0, g.swX) - jink(3, g.gt, 0, g.lv0), sway(1, 3, g.gt, lv, 0, g.lv0, 0) - jink(3, g.gt, 0, g.lv0), lv];
+      if (prev && cur[0] > prev[0]) { const dt = cur[0] - prev[0], top = Math.min(GAME.sway[2], GAME.sway[0] + GAME.sway[1] * Math.max(lv, prev[3])) * (1.1 + 0.17 * 3) * (1 + GAME.swayRate * Math.min(GAME.lvCap, Math.max(lv, prev[3]))) + GAME.sway[1] * 0.2; worst = Math.max(worst, Math.abs(cur[1] - prev[1]) / dt / top); naive = Math.max(naive, Math.abs(cur[2] - prev[2]) / dt / top); }
+      prev = cur; }
+    ok('with the level thrown up and down late in a run the wander still turns at its rate for the level', worst <= 1.02 && naive > 1.3, `fastest ${worst.toFixed(2)} × its rate (${naive.toFixed(2)} × without the correction)`);
+    const plain = new Timeline(); plain.load(long.ev); const gp = plain.stateAt(C + 190).g;
+    ok('… and with no pace event there is no correction at all (the game as it was)', gp.swX === 0 && gp.swOn === 0);
+  }
   const ev = [...base.ev, { type: 'pace', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
   ok('a pace event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
 }
 // ── the easing of the road (a difficulty algorithm's 'ease' event) and the controller that sets it (js/dda.js) ──
 {
-  const { lvOf, EASE, nitroNeed } = await import('../js/game.js');
+  const { lvOf, EASE, nitroNeed, setEase } = await import('../js/game.js');
   const { Dda, DDA } = await import('../js/dda.js');
   const base = play(4242, 80, { nitro: true }), at = (ev, T) => { const t = new Timeline(); t.load(ev); return t.stateAt(T); };
   const T1 = C + 20, T2 = C + 70;
@@ -523,6 +554,17 @@ let crashT;
   const e1 = at([...base.ev, { type: 'ease', t: T1, e: 5 }], T2);
   ok('an ease is kept within 0 … 1 and leaves the level alone', e1.g.ez === 1 && Math.abs(lvOf(e1.g) - e1.g.gt / GAME.lvEvery) < 1e-9);
   ok('eased, a nitro charge takes fewer cells', nitroNeed(5, 1) < nitroNeed(5, 0) && nitroNeed(5, 0) === nitroNeed(5));
+  // the four parts of the easing, each set on its own
+  { const { easeIs } = await import('../js/game.js');
+    const p = at([...base.ev, { type: 'ease', t: T1, e: [1, 0.5, 0, -1] }], T2).g, all = at([...base.ev, { type: 'ease', t: T1, e: 0.5 }], T2).g, lim = at([...base.ev, { type: 'ease', t: T1, e: [3, -2, 0.25, -7] }], T2).g;
+    ok('the easing can be set part by part (see, room, police, supply); as one number it sets them all', p.ezT === 1 && p.ezG === 0.5 && p.ezP === 0 && p.ezS === -1 && Math.abs(p.ez - 0.5) < 1e-12 && easeIs(p, [1, 0.5, 0, -1]) && !easeIs(p, 0.5) && all.ez === 0.5 && easeIs(all, 0.5) && easeIs(all, [0.5, 0.5, 0.5, 0.5]));
+    ok('… each part kept within its range (the supply alone goes under 0)', lim.ezT === 1 && lim.ezG === 0 && lim.ezP === 0.25 && lim.ezS === -1);
+    ok('all four parts at 0 change nothing', sig(at([...base.ev, { type: 'ease', t: T1, e: [0, 0, 0, 0] }], T2)) === sig(at(base.ev, T2)));
+    // the supply: the wait for the next spare tape runs faster or slower (the first one is due tapeFirst s into a run)
+    const due = (e) => { const g = freshGame(5); g.genU = 1e12; if (e !== null) setEase(g, e); const out = []; for (let i = 0; i < 240 * 90 && !out.some((x) => x.k === 'tapeout'); i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: 90, brk: 0, nitro: 0, tapes: 1 }, out); return g.gt; };
+    const d0 = due(null), dUp = due([0, 0, 0, 1]), dDn = due([0, 0, 0, -1]), dRoad = due([1, 1, 1, 0]);
+    ok('a generous supply brings the next spare tape sooner, a scarce one later; the other parts leave it alone', Math.abs(dUp - d0 / (1 + EASE.tape)) < 0.6 && Math.abs(dDn - d0 * (1 + EASE.tape)) < 0.6 && dRoad === d0, `first tape after ${d0.toFixed(1)} s · generous ${dUp.toFixed(1)} s · scarce ${dDn.toFixed(1)} s`);
+    ok('a scarce supply leaves the nitro alone', nitroNeed(5, -1) === nitroNeed(5, 0)); }
   const ev = [...base.ev, { type: 'ease', t: T1, e: 0.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
   ok('an ease event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
   // eased or hurried, the road still always leaves a way through: the look-ahead bot is never hit, with both changing under it
