@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, PACE_MAX } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo, capK } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK, rails, hitAge } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
@@ -70,7 +70,7 @@ export class Run {
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
-      first, rate: 1, ease: 0, sent: 0, next: 0, moves: 0,                       // the controller (as DdaRl in js/dda-rl.js)
+      first, rate: 1, ease: 0, easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
       acc: 0, open: false, pTapes: 0, lastMove: [[0, -1e9], [0, -1e9]] }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
@@ -108,8 +108,9 @@ export class Run {
         const g = st.g, t = g.gt;
         if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.ez || 0) !== this.ease) && this.sent) this._set(this.rate, this.ease);
         else if (t >= this.next) {
+          this.r0 = this.rules.rate; this.e0 = this.rules.ease;
           this.next = t + RL.DECIDE; this.rules.decide(t);
-          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { this.mid = true; return { x: features(this.ob.snapshot(), g, t, this.rate, this.ease, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
+          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { const s = this.ob.snapshot(); this.hitAge = hitAge(s); this.mid = true; return { x: features(s, g, t, this.rate, this.ease, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
         }
       }
       this._drive();
@@ -117,13 +118,16 @@ export class Run {
   }
   _set(rate, ease) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (Number.isFinite(ease) && ease !== (g.ez || 0)) this.tl.add('ease', this.T, { e: ease }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
-  act(k) { const [rate, ease] = stepTo(this.rate, this.ease, capK(k, this.st.g), this.rules.rate, this.rules.ease); this.set(rate, ease); }
+  // (within the rails of js/dda-rl.js, as in the game)
+  act(k) { const g = this.st.g; k = capK(k, g); const [rate, ease] = rails(this, stepTo(this.rate, this.ease, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ease); }
   // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure)
   set(rate, ease) {
     if (!this.mid) throw new Error('not at a decision');
     const d = [Math.sign(rate - this.rate), Math.sign(ease - this.ease)];       // (a knob already at its stop does not move)
     this.acc = 0;
     d.forEach((m, i) => { if (!m) return; this.acc -= REWARD.MOVE; const [was, at] = this.lastMove[i]; if (was && was !== m && this.t - at < REWARD.FLIP_T) this.acc -= REWARD.FLIP; this.lastMove[i] = [m, this.t]; });
+    if (rate < this.rate) this.downAt = this.st.g.gt;
+    if (ease !== this.ease) this.easeAt = this.st.g.gt;
     if (rate !== this.rate || ease !== this.ease) { this.moves += (rate !== this.rate) + (ease !== this.ease); const o = {}; if (rate !== this.rate) o.rate = rate; if (ease !== this.ease) o.ease = ease; this.rate = rate; this.ease = ease; this.sent = 1; this._set(o.rate ?? NaN, o.ease ?? NaN); }
     this.open = true; this.pTapes = this.st.tapes;
     this.mid = false; this._drive();

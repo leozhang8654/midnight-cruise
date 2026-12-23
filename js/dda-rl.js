@@ -12,13 +12,20 @@
 // network's first choice is "as the rules would set it"; the others are settings of its own. A setting of its own has to be
 // expected to turn out better than the rules' by a margin (policy.prior) before it is taken, so where the network has found
 // nothing better the game is steered exactly as the rules would steer it.
+// Whatever the network chooses, the rails (rails() below) keep the game from getting harder in a way that would feel unfair.
 // The same class runs in the browser (js/main.js, with ?dda=2), in the test bench (tools/sim/algos.mjs: 'rl') and in training.
 // ─────────────────────────────────────────────────────────────────────────────
 import { GAME } from './cue.js';
 import { PACE_MAX, lvOf } from './game.js';
 import { Dda } from './dda.js';
 
-export const RL = { VER: 3, DECIDE: 5, QUIET: 15, QUIET_FIRST: 30, PACE: [0.25, 1, 2, 4], EASE: [0, 0.5, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, FADE: 40, MIN_CONF: 0.3, N_OBS: 22 };
+export const RL = {
+  VER: 4, DECIDE: 5, QUIET: 15, QUIET_FIRST: 30, PACE: [0.25, 1, 2, 4], EASE: [0, 0.5, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, FADE: 40, MIN_CONF: 0.3, N_OBS: 22,
+  // the rails (see rails() below): seconds without a hit before anything is made harder, seconds between two steps of taking the
+  // easing away, seconds a pace that came down stays down, and the fastest climb allowed: [seconds into the run, level] (the
+  // design's levels for an expert), looked CEIL_AHEAD s ahead
+  CALM: 15, EASE_WAIT: 15, UP_WAIT: 15, CEIL: [[0, 0], [60, 7], [120, 13], [180, 18], [300, 20]], CEIL_AHEAD: 15,
+};
 const pct = (v, d = 0.5) => (v === null || v === undefined ? d : v / 100);
 
 // what the network sees: all of it already known to the game (the observer's estimate, the recent hits, where the run and the knobs
@@ -72,21 +79,49 @@ export const stepTo = (rate, ease, k, rRate, rEase) => {
 const P1 = 1 + RL.PACE.indexOf(1);
 export const capK = (k, g) => (lvOf(g) >= GAME.lvCap && k >= NE && RL.PACE[Math.floor(k / NE) - 1] > 1 ? P1 * NE + k % NE : k);
 
+// The rails. Whatever the network chooses, the game is not made harder in a way a driver would feel as unfair:
+//   · nothing gets harder within CALM s of a hit, nor on the last life
+//   · the easing is taken away a step every EASE_WAIT s at the fastest (it also holds back the wanted stars, so taking it away
+//     in one go brings them all at once), and a pace that came down stays down for UP_WAIT s (no see-saw)
+//   · the pace goes up a step at a time, also on the way back to the rules' pace
+//   · a pace of the network's own does not take the level past the fastest climb of the design (RL.CEIL): the level never
+//     comes down, so a driver taken for better than they are (or one who hands the wheel to a friend) must not be left at the top
+// Easing off is never held back. Where the game is simply following the rules (js/dda.js) nothing is changed: the rules have
+// their own waits. c: the controller (.rate, .ease where the knobs are, .easeAt, .downAt: game time the easing last moved and
+// the pace last came down) · to: [rate, ease] where choice k would put the knobs (stepTo) · t: game time · g: the game ·
+// hitAge: seconds since the last hit · r0, e0: the rules' pace and easing before this decision → [rate, ease] to set
+export const ceilAt = (t) => { const C = RL.CEIL; let i = 1; while (i < C.length - 1 && t > C[i][0]) i++; const [t0, l0] = C[i - 1], [t1, l1] = C[i]; return t >= t1 ? l1 : l0 + (l1 - l0) * (t - t0) / (t1 - t0); };
+export function rails(c, to, { t, g, k, hitAge, r0, e0 }) {
+  let [rate, ease] = to;
+  const a = Math.floor(k / NE), b = k % NE, calm = hitAge >= RL.CALM && g.lives >= 2;
+  if (a && rate > 1) {                                           // the fastest climb: the pace that reaches the design's level CEIL_AHEAD s on, the usual pace at least
+    const room = Math.floor((ceilAt(t + RL.CEIL_AHEAD) - lvOf(g)) / RL.CEIL_AHEAD * GAME.lvEvery * 4) / 4;
+    rate = Math.min(rate, Math.max(1, room));
+  }
+  if (rate > c.rate && !(a === 0 && c.rate === r0)) rate = calm && t - c.downAt >= RL.UP_WAIT ? Math.min(rate, c.rate + RL.RATE_STEP) : c.rate;
+  if (ease < c.ease && !(b === 0 && c.ease === e0) && !(calm && t - c.easeAt >= RL.EASE_WAIT)) ease = c.ease;
+  return [rate, ease];
+}
+
+// seconds since the last hit the observer knows of (it keeps two minutes of them)
+export const hitAge = (s) => { let m = Infinity; for (const a of s.hitAges) if (a < m) m = a; return m; };
+
 export class DdaRl {
   // observer: the SkillObserver watching the same timeline · policy: the trained network · firstRun: this player has never finished a run
   constructor(observer, policy, { firstRun = false } = {}) { this.ob = observer; this.policy = policy; this.rules = new Dda(observer); this.newRun(firstRun); }
-  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.ease = 0; this.sent = 0; this.next = 0; this.log = []; }
+  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.ease = 0; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; }
   // t: seconds of game time into the run · g: the game state now → what to set now: { rate?, ease? }, or null for no change
   decide(t, g) {
     // (a rewind takes the game's pace and ease back with everything else: if they are not what we last set, set them again)
     if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.ez || 0) !== this.ease) && this.sent) return { rate: this.rate, ease: this.ease };
     if (t < this.next) return null;
-    this.next = t + RL.DECIDE; this.rules.decide(t);          // (the rules keep their own count; what they would set is this.rules.rate and .ease)
+    const R = this.rules, r0 = R.rate, e0 = R.ease;
+    this.next = t + RL.DECIDE; R.decide(t);                   // (the rules keep their own count; what they would set is this.rules.rate and .ease)
     if (t < (this.first ? RL.QUIET_FIRST : RL.QUIET)) return null;
-    const s = this.ob.snapshot(), R = this.rules, x = features(s, g, t, this.rate, this.ease, R.rate, R.ease);
-    const [rate, ease] = stepTo(this.rate, this.ease, capK(best(values(this.policy, x), this.policy.prior || 0), g), R.rate, R.ease), out = {};
-    if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); this.rate = rate; out.rate = rate; }
-    if (ease !== this.ease) { this._log(t, 'ease', this.ease, ease, s); this.ease = ease; out.ease = ease; }
+    const s = this.ob.snapshot(), x = features(s, g, t, this.rate, this.ease, R.rate, R.ease), k = capK(best(values(this.policy, x), this.policy.prior || 0), g);
+    const [rate, ease] = rails(this, stepTo(this.rate, this.ease, k, R.rate, R.ease), { t, g, k, hitAge: hitAge(s), r0, e0 }), out = {};
+    if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); if (rate < this.rate) this.downAt = t; this.rate = rate; out.rate = rate; }
+    if (ease !== this.ease) { this._log(t, 'ease', this.ease, ease, s); this.easeAt = t; this.ease = ease; out.ease = ease; }
     if (out.rate !== undefined || out.ease !== undefined) { this.sent = 1; return out; }
     return null;
   }

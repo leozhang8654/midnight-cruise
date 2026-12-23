@@ -10,6 +10,7 @@
 //   slip     chance per move of a fumble: the wrong way, a double tap, or a twitch back at once (each corrected after `lag`)
 //   miss     chance a swipe does not register (a touch screen); the driver notices after `lag` and swipes again
 //   learn    [from, to, n]: the driver starts as style `from` and becomes `to` over n attacks met (dodged or not)
+//   swap     [from, to, s]: style `from` drives the first s seconds, then style `to` takes the wheel
 // Everything random comes from the run's seed, so a run replays exactly.
 import { Timeline } from '../../js/timeline.js';
 import { GAME, TURBO } from '../../js/cue.js';
@@ -50,8 +51,8 @@ export function drive(seed, secs, style, opt = {}) {
   tl.add('start', 1, { seed, ...(opt.lv ? { lv: opt.lv } : {}) }); tl.add('skip', 1.5);
   const algo = opt.algo ? opt.algo.create({ seed, lv0: opt.lv || 0 }) : null;
   let pend = [], last = 0, fireAt = 0, firstOver = null, final = null, rewinds = 0, reviveAt = 0, met = 0, gevAt = 0, nextAlgo = C0 + (algo?.every ?? 5), nextTrap = C0 + 1, trapped = 0, inTrap = false;
-  const hitT = [], lvAt = {}, marks = [30, 60, 120, 180, 300].filter((m) => m <= secs), paces = [];
-  let sk = sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0;
+  const hitT = [], trapT = [], eases = [], lvAt = {}, marks = [30, 60, 120, 180, 300].filter((m) => m <= secs), paces = [];
+  let sk = sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0;
   const queue = (t, d, fix = 0) => { pend.push({ t, d, fix }); pend.sort((a, b) => a.t - b.t); };
   for (let T = C0 + 0.05; T < end; T += FS_STEP) {
     const st = tl.stateAt(T);
@@ -61,6 +62,7 @@ export function drive(seed, secs, style, opt = {}) {
     for (const e of tl.gameEvents(gevAt, T)) { if (ATTACK.has(e.k)) met++; if (e.k === 'stumble' || e.k === 'crash' || e.k === 'bust') hitT.push(e.t - C0); }
     gevAt = T;
     if (sk0.learn) { const [a, b, n] = sk0.learn; sk = { ...sk0, ...mix(S[a], S[b], Math.min(1, met / n)) }; }
+    if (sk0.swap) sk = { ...sk0, ...S[T - C0 < sk0.swap[2] ? sk0.swap[0] : sk0.swap[1]] };      // (someone else takes the wheel at that second)
     if (st.over) {
       if (firstOver === null) firstOver = st.overT - C0;
       if (st.tapes > 0) { if (!reviveAt) reviveAt = st.overT + 1.2; if (T >= reviveAt) { tl.add('revive', T); rewinds++; reviveAt = 0; pend = []; } continue; }
@@ -71,7 +73,7 @@ export function drive(seed, secs, style, opt = {}) {
       nextAlgo = T + algo.every;
       const r = algo.decide({ tl, T, t: T - C0, st, g: st.g, lv: lvOf(st.g), hits: hitT });
       if (r && Number.isFinite(r.rate) && r.rate !== st.g.lvR) { tl.add('pace', T, { rate: r.rate }); paces.push([+(T - C0).toFixed(2), r.rate]); }
-      if (r && Number.isFinite(r.ease) && r.ease !== (st.g.ez || 0)) tl.add('ease', T, { e: r.ease });
+      if (r && Number.isFinite(r.ease) && r.ease !== (st.g.ez || 0)) { tl.add('ease', T, { e: r.ease }); eases.push([+(T - C0).toFixed(2), r.ease]); }
     }
     if (T < st.hold) continue;
     const g = st.g, tb = tl.turboAt(T);
@@ -79,7 +81,7 @@ export function drive(seed, secs, style, opt = {}) {
     if (T >= nextTrap) {
       nextTrap = T + 0.25;
       const safe = !!tb || g.inv > g.gt;
-      if (!safe) { const grid = threatGrid(g, st.vel, { horizon: 1.5 }), { go } = searcher(grid, Math.round(0.3 / FS_STEP)); const now = go(0, st.lane).reach < grid.K; if (now && !inTrap) trapped++; inTrap = now; } else inTrap = false;
+      if (!safe) { const grid = threatGrid(g, st.vel, { horizon: 1.5 }), { go } = searcher(grid, Math.round(0.3 / FS_STEP)); const now = go(0, st.lane).reach < grid.K; if (now && !inTrap) { trapped++; trapT.push(+(T - C0).toFixed(2)); } inTrap = now; } else inTrap = false;
     }
     // the nitro
     const want = sk.nitro === 'eager' ? g.nstock > 0 : sk.nitro === 'hoard' ? g.nstock > 0 && g.lives < 2 && (g.nstock >= GAME.nitroMax || rnd() < 0.02) : g.nstock > 0 && (g.lives < 2 || g.nstock >= GAME.nitroMax);
@@ -110,7 +112,7 @@ export function drive(seed, secs, style, opt = {}) {
   for (const m of marks) if (lvAt[m] === undefined) lvAt[m] = final === null && m === secs ? +lvOf(g).toFixed(2) : null;      // (null: the run ended before then)
   return {
     firstOver, final, rewinds, hits: hitT.length, hitBy: ev.filter((e) => e.k === 'stumble' || e.k === 'crash' || e.k === 'bust').map((e) => e.by || e.k),
-    nitros: ev.filter((e) => e.k === 'nitro').length, score: Math.round(g.score), lvEnd: +lvOf(g).toFixed(2), lvAt, paces, trapped, met,
+    nitros: ev.filter((e) => e.k === 'nitro').length, score: Math.round(g.score), lvEnd: +lvOf(g).toFixed(2), lvAt, paces, eases, trapped, trapT, hitT: hitT.map((t) => +t.toFixed(2)), stars: ev.filter((e) => e.k === 'star' && e.up).map((e) => [+(e.t - C0).toFixed(2), e.n]), met,
     algoOut: algo?.result?.() ?? null,
   };
 }

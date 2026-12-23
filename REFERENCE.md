@@ -212,10 +212,12 @@ Rules of the controller: the first 30 s of a player's very first run and the fir
 
 `?dda=2` puts a small neural network at the same two knobs instead of the rules (`js/dda-rl.js`, the network's numbers in `js/dda-policy.js`). The rules above still run alongside without touching the game: for each knob the network either does what the rules would do, or heads for a setting of its own (a pace of ×0.25, ×1, ×2 or ×4; an easing of 0, 0.5 or 1) when it expects that to turn out better than the rules' by a margin (`POLICY.prior`). It moves its own settings one step at a time, keeps the same quiet start, and stops hurrying once the level is where the game stops getting harder. The network does not learn while the game is played: one version behaves the same for everyone, and `MC.dda.policy` names it.
 
+Whatever the network asks for, the controller keeps to a few rails (`rails()` in `js/dda-rl.js`): nothing is made harder within 15 s of a hit or on the last life; the easing is taken away a step every 15 s at the fastest (it also holds the wanted stars back, so letting go of it at once brings them in a rush); the pace rises half a step at a time and stays down for 15 s once it has come down; and a pace of the network's own never takes the level past the fastest climb of the design (level 7 at one minute, 13 at two, 18 at three, 20 at five: the level never comes down, so a driver taken for better than they are must not be left at the top). Easing off is never held back, and where the game is only following the rules nothing changes.
+
 It was trained against the simulated players of `tools/sim/` (`tools/rl/`): at many decisions the run is copied, each copy tries one setting for 40 s and plays on for some minutes, and the network is fitted to what the copies found (`REWARD` in `tools/rl/run.mjs` says what counts as doing well: hits coming at a "just right" rate, or the top level reached by a driver who is not being hit; a run that ends weighs heavily).
 
 ```bash
-node tools/rl/test.mjs                              # the training ground drives exactly like the bench; the game and the trainer pick alike
+node tools/rl/test.mjs                              # the training ground drives exactly like the bench; the game and the trainer pick alike; the rails hold
 node tools/rl/train.mjs --minutes 180               # train (all cores; writes tools/rl/out/, not committed); --resume carries on
 node tools/rl/train.mjs --sweep --sweep-seeds 240   # the best network against the rules on other roads, at several margins
 node tools/rl/export.mjs                            # tools/rl/out/best.json → js/dda-policy.js

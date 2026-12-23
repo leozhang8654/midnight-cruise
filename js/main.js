@@ -115,6 +115,9 @@ function ddaStep() {
   if (r.rate !== undefined && r.rate !== (g.lvR ?? 1)) app.addEvent('pace', { rate: r.rate });
   if (r.ease !== undefined && r.ease !== (g.ez || 0)) app.addEvent('ease', { e: r.ease });
 }
+// (should the observer or the controller ever stop with an error, nobody is left to take a hurried pace back: back to the usual one.
+// The easing stays as it is: it only makes things kinder.)
+function ddaSafe() { try { if (dda && (skill.lastG?.lvR ?? 1) > 1) app.addEvent('pace', { rate: 1 }); } catch (_) { /* nothing more to do */ } }
 // run statistics for tuning the difficulty (js/telemetry.js): read-only, and switched off in tools / captures
 const telemetry = Q.has('capture') || Q.has('events') || Q.get('script') ? null : new Telemetry(app, { mobile, Q });
 if (telemetry) telemetry.mount();
@@ -190,7 +193,7 @@ function frame(p) {
   const T = now();
   if (!frozen) { ui.announce(T); ui.tally(T); }
   if (!frozen && telemetry && !telErr) { try { telemetry.sample(tl, T, dt); } catch (e) { telErr = true; console.warn('telemetry stopped', e); } }   // (before the skill observer, so a run that just ended is summarised whole)
-  if (!frozen && !skillErr) { try { skill.sample(tl, T); if (dda) ddaStep(); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); } }   // (it must never take the game down)
+  if (!frozen && !skillErr) { try { skill.sample(tl, T); if (dda) ddaStep(); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); ddaSafe(); } }   // (it must never take the game down)
   let s;
   if (Q.has('perf')) {
     const a = performance.now(); s = render(T);
