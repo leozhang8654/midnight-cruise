@@ -223,7 +223,7 @@ export class UI {
       else if (k === 'icwarn') this.sfx('yelp');
       else if (k === 'cutin') this.sfx('horn');
       else if (k === 'slam' || k === 'mirror') this.sfx('skid');
-      else if (k === 'level') { if (e.n) this.sfx('alert'); }
+      else if (k === 'level') { if (e.n && e.up) this.sfx('alert'); }
       else if (k === 'clear') this.sfx('chime');
       else if (k === 'strike') this.sfx('burst', { d: r2(e.d || 0.45), pan: r2(pan(e.lane)) });
       else if (k === 'shove') { this.sfx('fling', { pan: r2((e.ic ? e.dir : 0) * 0.8) }); this.sfx('smash', { pan: r2((e.ic ? e.dir : 0) * 0.6), v: 0.9, n: e.n, big: 1, ...(GAME.chainTier.indexOf(e.n) + 1 ? { tier: GAME.chainTier.indexOf(e.n) + 1 } : {}) }); this.buzz([40, 30, 70]); }
@@ -462,9 +462,13 @@ export class UI {
     // the police on the tail: for good once a life is gone (until nitro shakes them off), or for a moment after lingering on the brake
     // … and, for a few seconds after a hit, what to do about it. After that the hearts and the nitro button carry it.
     const hint = on && !Gm.over && Gm.hint > 0.01 ? Gm.hint : 0, tail = hint > 0 ? hint : on && !Gm.over && Gm.close > 0.001 ? Gm.close : 0;
-    set('tailText', hint > 0 ? 1 : 0, (v) => { E.gTailText.textContent = v ? 'NITRO SHAKES THEM OFF' : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v; });
+    // (higher up only every second or third burst shakes them off: the hint says how many it takes now)
+    const hl = on ? Gm.healLeft | 0 : 0;
+    set('tailText', hint > 0 ? 1 + hl : 0, (v) => { E.gTailText.textContent = v ? (v === 1 ? 'NITRO SHAKES THEM OFF' : `${v === 2 ? 'TWO' : 'THREE'} NITROS SHAKE THEM OFF`) : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v ? 1 : 0; });
     set('tailA', (hint > 0 ? hint : 1).toFixed(2), (v) => { E.gTail.style.opacity = v; });
-    set('trbS', on && !Gm.over && Gm.lives < 2 && Gm.nstock > 0 ? '1' : '0', (v) => { E.turbo.dataset.shake = v; });       // a charge in stock on the last life: the nitro button wears a pink ring
+    set('trbS', on && !Gm.over && Gm.lives < 2 && Gm.nstock > 0 && !hl ? '1' : '0', (v) => { E.turbo.dataset.shake = v; });       // a charge in stock on the last life, and it will give the life back: the nitro button wears a pink ring
+    // where not every burst gives the life back, the button shows whether the next one will (a heart, lit or dim)
+    set('trbH', on && !Gm.over && !Gm.free && Gm.healEvery > 1 ? (hl ? '0' : '1') : '', (v) => { E.turbo.dataset.heal = v; });
     set('tail', tail.toFixed(3), () => { E.gTail.style.visibility = tail > 0 ? 'visible' : 'hidden'; E.gTailBar.style.transform = `scaleX(${(hint > 0 ? 0 : tail).toFixed(3)})`; });
     // police lights at the bottom corners, alternating red and blue: faint while they hang back, strong on the tail
     // (steady when motion is reduced)

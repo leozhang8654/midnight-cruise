@@ -298,14 +298,14 @@ export class Timeline {
         if (cruise && st.run > 0 && !st.over && T >= st.hold && on !== st.paused) { st.paused = on; if (on) this._endNitro(T); this._gev.push({ t: T, k: 'pause', on }); }
       }
       else if (e.type === 'pace') {
-        // a difficulty algorithm: the threat level climbs at `rate` × the usual pace from here on (0 holds it; it never comes down).
+        // a difficulty algorithm: the threat level climbs at `rate` × the usual pace from here on (0 holds it, under 0 brings it down).
         // Attacks already warned of keep the timing they were warned with. A rewind restores the pace with the rest of the game.
         if (cruise && st.run > 0 && !st.over) { setPace(st.g, e.rate); this._gev.push({ t: T, k: 'pace', r: st.g.lvR }); }
       }
       else if (e.type === 'ease') {
-        // … and how much the road is eased for this driver (0 … 1, see EASE in js/game.js). It only shapes what is still to come:
+        // … and how much the road is eased for this driver (e: 0 … 1, or its four parts each on its own; see EASE in js/game.js). It only shapes what is still to come:
         // traffic not laid out yet, attacks not announced yet. A rewind restores it with the rest of the game.
-        if (cruise && st.run > 0 && !st.over) { setEase(st.g, e.e); this._gev.push({ t: T, k: 'ease', e: st.g.ez }); }
+        if (cruise && st.run > 0 && !st.over) { setEase(st.g, e.e); this._gev.push({ t: T, k: 'ease', e: st.g.ez, p: [st.g.ezT, st.g.ezG, st.g.ezP, st.g.ezS] }); }
       }
       else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T); }
     }

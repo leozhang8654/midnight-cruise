@@ -2,7 +2,7 @@
 // description. Pure function — no wall clock, no hidden state.
 import { IGN, IGNITION, CINE, BAR, TURBO, PRESETS, TITLE_EXIT, ROAD, LANE_FEEL, GAME, neonPower, drumPulse } from './cue.js';
 import { DT } from './timeline.js';
-import { NV, VF, NC, CF, PICK_FADE, T_TRUCK, T_TAXI, T_BLOCK, T_WEAVE, COMMIT, SIDE, NASTY, P_WARN, P_CHARGE, P_BACK, P_HOOK, I_OFF, I_TELL, I_SLAM, I_LEAVE, I_FLUNG, H_TWIN, H_WALK, heliStrikes, icMoveT, sCurve, gameMult, policeClose, sCurveD, sCurveA, weave, laneV, laneRate, aheadFor, sway, lvOf, nitroNeed } from './game.js';
+import { NV, VF, NC, CF, PICK_FADE, T_TRUCK, T_TAXI, T_BLOCK, T_WEAVE, COMMIT, SIDE, NASTY, P_WARN, P_CHARGE, P_BACK, P_HOOK, I_OFF, I_TELL, I_SLAM, I_LEAVE, I_FLUNG, H_TWIN, H_WALK, heliStrikes, icMoveT, sCurve, gameMult, policeClose, sCurveD, sCurveA, weave, laneV, laneRate, aheadFor, sway, lvOf, needOf, healEvery, healLeft } from './game.js';
 import { clamp, lerp, lin, smooth, smoother, easeOutCubic, easeInOutCubic, easeOutExpo, easeInCubic, spring, ring, hash1, vnoise, sat } from './util.js';
 import { blendPalette } from './palette.js';
 import { cinemaShot, cinemaTail, cinemaUI } from './cinema.js';
@@ -92,7 +92,7 @@ const POP = {      // (police attacks get no text: the picture itself warns of t
   shake: () => ['SHOOK THEM OFF · TWO LIVES', 'good'],
   nuse: (e) => [`NITRO ${e.n}/${GAME.nitroClear} TO COOL THE HEAT`, 'info'], clear: () => ['HEAT COOLED', 'good'],
   dodge: (e) => [`DODGED +${e.pts}`, 'good'],
-  charge: (e) => [e.l < 2 ? 'NITRO CHARGED · FIRE IT TO SHAKE THEM OFF' : `NITRO CHARGED ×${e.n}`, 'good'], nitro: () => ['NITRO BOOST', 'hot'],
+  charge: (e) => [e.l < 2 && !e.h ? 'NITRO CHARGED · FIRE IT TO SHAKE THEM OFF' : `NITRO CHARGED ×${e.n}`, 'good'], nitro: () => ['NITRO BOOST', 'hot'],
   tape: (e) => [`SPARE TAPE · ${e.n} OF ${GAME.tapesMax}`, 'good'],
   draft: () => ['SLIPSTREAM', 'info'], revive: (e) => [e.l < 2 ? 'REWOUND · ONE LIFE LEFT' : 'REWOUND', 'info'], shove: (e) => [e.ic ? 'INTERCEPTOR SMASHED OFF THE ROAD' : 'POLICE KNOCKED BACK', 'hot'],
   outrun: (e) => [e.who === 'ic' ? 'INTERCEPTOR LEFT BEHIND' : 'GRAPPLER OUTRUN', 'good'],
@@ -125,7 +125,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
       else { const ph = gt + b; vx = a * L * weave(ph, 1); ax = a * L * weave(ph, 2); sweep = a; }
     }
     let x = lane * L - back * vx;
-    if (!police) vx += L * sway(type, id, gt, lvOf(g), 1, g.lv0);       // nobody holds a lane dead straight: the wander is in the simulation (`lane` has it); here, the heading that goes with it
+    if (!police) vx += L * sway(type, id, gt, lvOf(g), 1, g.lv0, g.swX);       // nobody holds a lane dead straight: the wander is in the simulation (`lane` has it); here, the heading that goes with it
     if (wander > 0) {
       if (police) { const p3 = gt * 2.3 + id * 1.9; x += wander * 0.75 * Math.sin(p3); vx += wander * 0.75 * 2.3 * Math.cos(p3); }   // a cruiser holding a lane snakes across it to cover it
     }
@@ -224,7 +224,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     if (e.k === 'near' && age < 0.35) { fx.fov += 0.025 * Math.exp(-age / 0.1); post.rgb = Math.max(post.rgb, 1 + 1.4 * Math.exp(-age / 0.12)); car.streak += 6 * Math.exp(-age / 0.15); }
     if (e.k === 'dodge' && age < 0.3) glow([0.2, 0.9, 1], 0.05 * Math.exp(-age / 0.08));
     if (e.k === 'strike' && age < (e.d || 0.45) && Math.abs(e.lane * L - sim.x) < L * 1.6) kick(side(e.lane), 0.0035 * (1 - age / (e.d || 0.45)), age % 0.09, 70);   // gunfire nearby rattles the camera
-    if (e.k === 'level' && e.n && age < 0.5) { { post.tracking = Math.max(post.tracking, 0.45 * Math.exp(-age / 0.14)); post.trackY = 0.5 + 0.4 * Math.sin(e.n); } post.rgb = Math.max(post.rgb, 1 + 3 * Math.exp(-age / 0.2)); glow([0.9, 0.1, 0.8], 0.09 * Math.exp(-age / 0.15)); }
+    if (e.k === 'level' && e.n && e.up && age < 0.5) { { post.tracking = Math.max(post.tracking, 0.45 * Math.exp(-age / 0.14)); post.trackY = 0.5 + 0.4 * Math.sin(e.n); } post.rgb = Math.max(post.rgb, 1 + 3 * Math.exp(-age / 0.2)); glow([0.9, 0.1, 0.8], 0.09 * Math.exp(-age / 0.15)); }
     if (e.k === 'star' && e.up && age < 0.9) { const bl = Math.floor(age * 10) % 2; glow(bl ? [0.05, 0.15, 1] : [1, 0.04, 0.1], 0.07 * (1 - age / 0.9)); }
     if (e.k === 'charge' && age < 0.4) glow([1, 0.72, 0.2], 0.14 * Math.exp(-age / 0.1));
     if (e.k === 'charge' && age < 1.6) gain = { age, n: e.n };               // the energy has filled a nitro charge: +1 NITRO rises from the button
@@ -274,12 +274,14 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     star: lg.star, level: lg.lvN, ic: stepping && lg.icM !== I_OFF && lg.icM !== I_LEAVE && lg.icM !== I_FLUNG ? lg.icA : 0, lives: lg.lives, close: stepping && lg.gt < lg.pcl ? sat((lg.pcl - lg.gt) / 1.6) : 0,
     hint: stepping && lg.lives < 2 ? 1 - smooth((lg.gt - (lg.stG - G.stumbleGrace) - 4) / 0.8) : 0,     // "nitro shakes them off": for four seconds after the hit, then it goes
  pol: stepping && policeClose(lg) ? 1 : 0, nstock: lg.nstock, tapes: sim.tapes, tapeAge,
+    // the nitro and the lost life: does a burst give it back every time at this level (healEvery 1), and if not, how many bursts have to be fired before the one that does
+    healEvery: healEvery(lvOf(lg)), healLeft: healLeft(lg),
     over: sim.over, overU: sim.over ? T - sim.overT : 0, paused: sim.paused, rew, draft: lg.draft, pops, bump, gain,
     // the smash chain: links so far, what it has paid, how much of its window is left, its milestone (−1: none yet); `hit`: the last link
     // (for the punch of the number), `bank`: the chain just ended. Shown from the first smash.
     chain: lg.chain && !sim.over ? { n: lg.chain, pts: Math.round(lg.chainPts), left: sat(1 - (lg.gt - lg.chainT) / G.chainWin), tier: chainTier(lg.chain) } : null, hit, bank,
     // the nitro's charge: how far the next one is (0..1), how many cells that still takes, whether the stock is full or a burst is burning
-    cellAge, charge: lg.nstock >= G.nitroMax ? 1 : lg.nch, toGo: Math.max(1, Math.ceil((1 - lg.nch) * nitroNeed(lvOf(lg), lg.ez || 0) - 1e-6)), full: lg.nstock >= G.nitroMax ? 1 : 0, burning: sim.nOn ? 1 : 0,
+    cellAge, charge: lg.nstock >= G.nitroMax ? 1 : lg.nch, toGo: Math.max(1, Math.ceil((1 - lg.nch) * needOf(lg) - 1e-6)), full: lg.nstock >= G.nitroMax ? 1 : 0, burning: sim.nOn ? 1 : 0,
     stats: { dist: lg.gd, time: lg.gt, vmax: lg.vmax, best: lg.best, near: lg.near, smash: lg.smash, star: lg.starMax, level: lg.lvN, lv0: lg.lv0, dodges: lg.dodges, passed: lg.passed,
       cells: lg.cells, charges: lg.charges, bursts: lg.bursts, chain: lg.chainBest, takedown: lg.takedown,
       pts: { dist: lg.pD, pass: lg.pP, near: lg.pN, smash: lg.pS, dodge: lg.pG, cells: lg.pC, draft: lg.pF } },

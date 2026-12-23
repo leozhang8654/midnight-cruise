@@ -131,14 +131,20 @@
     // The threat level rises by one every lvEvery seconds of a run and never comes down. With it: the stars have a floor (from level
     // starFloorLv[1] never fewer than two, then three, then four); the police attack sooner (intervals ÷ (1 + cadence × level), level counted
     // up to lvCap); a driver is given less time to see anything coming (react: seconds at level 0, the least it ever gets, lost per level);
-    // more of the traffic comes in pairs and convoys; a nitro charge takes more cells (× (1 + nitroLv × level), at most × nitroLvMax)
+    // more of the traffic comes in pairs and convoys; a nitro charge takes a few more cells (× (1 + nitroLv × level), at most × nitroLvMax)
     lvEvery: 20,
     lvCap: 20,
     starFloorLv: [0, 4, 8, 14],
     cadence: 0.1,
     react: [0.72, 0.28, 0.034],
     nitroLv: 0.1,
-    nitroLvMax: 5,
+    nitroLvMax: 1.5,
+    // The nitro stays plentiful all the way up (a charge never takes more than nitroLvMax times the cells of the first one). What
+    // gets scarce instead is what it used to bring with it: from level healLv[0] a burst gives the lost life back only when one
+    // other burst has been fired since the last time it did (every second burst), from healLv[1] two others (every third); and
+    // from level coolLv the bursts no longer cool the heat.
+    healLv: [15, 30],
+    coolLv: 15,
     // The traffic is alive, and more so with every level.
     // sway: every car, van and taxi wanders across its lane: [lanes at level 0, more per level, at most] (a truck a third of that)
     // sigBlink, sigMove: a lane change is signalled, then steered: [seconds at level 0, the least, lost per level] — so they get more sudden
@@ -864,26 +870,37 @@
   }
   var clamp2 = (x, a, b) => x < a ? a : x > b ? b : x;
   var ramp = (r, lv, up) => up ? Math.min(r[1], r[0] + r[2] * lv) : Math.max(r[1], r[0] - r[2] * lv);
-  var lvOf = (g) => g.lvR === void 0 ? (g.lv0 || 0) + g.gt / GAME.lvEvery : g.lvB + (g.gt - g.lvT) * g.lvR / GAME.lvEvery;
+  var lvOf = (g) => g.lvR === void 0 ? (g.lv0 || 0) + g.gt / GAME.lvEvery : Math.max(0, g.lvB + (g.gt - g.lvT) * g.lvR / GAME.lvEvery);
   var PACE_MAX = 4;
+  var PACE_MIN = -4;
   function setPace(g, rate) {
     const lv = lvOf(g);
     g.lvB = lv;
     g.lvT = g.gt;
-    g.lvR = Math.max(0, Math.min(PACE_MAX, +rate || 0));
+    g.lvR = Math.max(PACE_MIN, Math.min(PACE_MAX, +rate || 0));
+    if (!g.swOn) {
+      g.swOn = 1;
+      g.swL = Math.min(lv, GAME.lvCap);
+    }
   }
-  var EASE = { react: 0.3, gap: 0.4, cad: 1, cut: 2, rest: 1.5, star: 1.5, nitro: 0.4 };
-  var easeOf = (g) => g.ez || 0;
+  var EASE = { react: 0.3, gap: 0.4, cad: 1, cut: 2, rest: 1.5, star: 1.5, nitro: 0.4, tape: 1 };
   function setEase(g, e) {
-    g.ez = Math.max(0, Math.min(1, +e || 0));
+    const c = (v, lo = 0) => Math.max(lo, Math.min(1, +v || 0));
+    if (Array.isArray(e)) {
+      g.ezT = c(e[0]);
+      g.ezG = c(e[1]);
+      g.ezP = c(e[2]);
+      g.ezS = c(e[3], -1);
+      g.ez = (g.ezT + g.ezG + g.ezP) / 3;
+    } else g.ez = g.ezT = g.ezG = g.ezP = g.ezS = c(e);
   }
   var reactAt = (lv) => ramp(GAME.react, lv);
   var blinkAt = (lv) => ramp(GAME.sigBlink, lv);
   var moveAt = (lv) => ramp(GAME.sigMove, lv);
   var taxiAtFor = (lv) => blinkAt(lv) + moveAt(lv) + 0.5;
-  function sway(type, id, gt, lv, k = 0, lv0 = 0) {
+  function sway(type, id, gt, lv, k = 0, lv0 = 0, x = 0) {
     if (type > T_TAXI) return 0;
-    const tr = type === T_TRUCK ? 0.33 : 1, A = Math.min(GAME.sway[2], GAME.sway[0] + GAME.sway[1] * lv) * tr, w = (1.1 + 0.17 * (id % 5)) * (1 + GAME.swayRate * Math.min(lv, GAME.lvCap)), p = w * gt + id * 1.7;
+    const tr = type === T_TRUCK ? 0.33 : 1, A = Math.min(GAME.sway[2], GAME.sway[0] + GAME.sway[1] * lv) * tr, w0 = 1.1 + 0.17 * (id % 5), w = w0 * (1 + GAME.swayRate * Math.min(lv, GAME.lvCap)), p = w * gt + w0 * x + id * 1.7;
     return A * (k ? w * Math.cos(p) : Math.sin(p)) + jink(id, gt, k, lv0) * tr;
   }
   var h01 = (a, b) => {
@@ -917,6 +934,9 @@
       lvB: lv0,
       lvT: 0,
       lvR: 1,
+      swOn: 0,
+      swL: 0,
+      swX: 0,
       veh: new Float64Array(NV * VF),
       cel: new Float64Array(NC * CF),
       nid: 1,
@@ -975,6 +995,7 @@
       heatGt: -1e9,
       star: 1,
       nUse: 0,
+      nHl: 8,
       wd0: 0,
       // nitro bursts since the heat was last cleared, and the road position where it was
       lives: 2,
@@ -1054,7 +1075,14 @@
     return c;
   }
   var tapeWait = (n) => Math.min(GAME.tapeGapMax, GAME.tapeGap * Math.pow(GAME.tapeGrow, Math.max(0, n - 1)));
-  var nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv)) * (1 - EASE.nitro * ez);
+  var healEvery = (lv) => {
+    let n = 1;
+    for (const l of GAME.healLv) if (lv >= l) n++;
+    return n;
+  };
+  var healLeft = (g) => Math.max(0, healEvery(lvOf(g)) - 1 - g.nHl);
+  var healReady = (g) => healLeft(g) === 0;
+  var nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv)) * (1 - EASE.nitro * Math.max(0, ez));
   var gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
   var baseAt = (d) => {
     const A = GAME.gearAt, V = GAME.gears;
@@ -1211,7 +1239,7 @@
         } else {
           let x = type === T_BLOCK && !a ? veh[o + 1] : fromLane(fl);
           if (a !== 0 && type !== T_TRUCK) x += b > 0 ? a * sCurve((gt + t - b - veh[o + 9]) / veh[o + 10]) : 0;
-          x += sway(type, id, gt + t, lv, 0, g.lv0);
+          x += sway(type, id, gt + t, lv, 0, g.lv0, g.swX);
           lo = hi = x;
         }
         if (lane > hi + w || lane < lo - w) continue;
@@ -1244,7 +1272,7 @@
     let u = g.genU;
     const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];
     const kf = clamp2((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);
-    const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g)))) * (1 + EASE.gap * easeOf(g));
+    const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g)))) * (1 + EASE.gap * (g.ezG || 0));
     const side = () => rnd(g) < 0.5 ? -1 : 1;
     if (g.gapWant > 0 && i >= 3) {
       const D = g.gapWant, n = Math.max(2, Math.round(D * w / 34));
@@ -1401,7 +1429,7 @@
     }
     g.lives = 1;
     g.stG = gt + GAME.stumbleGrace;
-    const hitRest = GAME.hitRest + EASE.rest * easeOf(g);
+    const hitRest = GAME.hitRest + EASE.rest * (g.ezP || 0);
     g.ramNext = Math.max(g.ramNext, gt + hitRest);
     g.drNext = Math.max(g.drNext, gt + hitRest);
     g.atkGap = Math.max(g.atkGap, gt + hitRest);
@@ -1456,6 +1484,11 @@
     g.gt += DT2;
     g.gd += inp.vel * DT2;
     const gt = g.gt, gd = g.gd, px = inp.x;
+    if (g.swOn) {
+      const lc = Math.min(lvOf(g), G.lvCap);
+      g.swX -= G.swayRate * gt * (lc - g.swL);
+      g.swL = lc;
+    }
     let gear = g.gear;
     while (gear < 5 && g.d0 + gd >= G.gearAt[gear + 1]) gear++;
     if (gear !== g.gear) {
@@ -1491,12 +1524,17 @@
         g.polT = gt;
         out.push({ k: "outrun", who: "pol" });
       }
-      if (g.lives < 2) {
+      if (g.lives < 2 && healReady(g)) {
         g.lives = 2;
         g.pcl = 0;
+        g.nHl = 0;
         out.push({ k: "shake" });
+      } else {
+        if (g.lives < 2) out.push({ k: "noheal", left: healLeft(g) - 1 });
+        if (g.nHl < 8) g.nHl++;
       }
-      if (++g.nUse >= G.nitroClear) {
+      if (lvOf(g) >= G.coolLv) {
+      } else if (++g.nUse >= G.nitroClear) {
         g.nUse = 0;
         const to = Math.max(1, g.star - G.clearDrop);
         g.heat = to;
@@ -1511,7 +1549,7 @@
     const up = gd - g.tr;
     for (let n = 0; g.genU < up + aheadFor(g) && n < 6; n++) genRow(g);
     let mult = gameMult(g);
-    const ez = easeOf(g), lv = lvOf(g), react = reactAt(lv) + EASE.react * ez, warn = react + G.warn, cad = (1 + EASE.cad * ez) / (1 + G.cadence * Math.min(lv, G.lvCap));
+    const ezT = g.ezT || 0, ezG = g.ezG || 0, ezP = g.ezP || 0, ezS = g.ezS || 0, lv = lvOf(g), react = reactAt(lv) + EASE.react * ezT, warn = react + G.warn, cad = (1 + EASE.cad * ezP) / (1 + G.cadence * Math.min(lv, G.lvCap));
     const endLane = g.mid ? null : g.path;
     let grid0 = null;
     const fair = (cells) => {
@@ -1563,17 +1601,17 @@
             veh[o + 9] = blinkAt(lv);
             veh[o + 10] = moveAt(lv);
           }
-          veh[o + 1] = from + sway(type, veh[o + 8], gt, lv, 0, g.lv0);
+          veh[o + 1] = from + sway(type, veh[o + 8], gt, lv, 0, g.lv0, g.swX);
         } else {
           const m = (gt - veh[o + 7] - veh[o + 9]) / veh[o + 10];
           if (m >= 1) {
-            veh[o + 1] = from + veh[o + 6] + sway(type, veh[o + 8], gt, lv, 0, g.lv0);
+            veh[o + 1] = from + veh[o + 6] + sway(type, veh[o + 8], gt, lv, 0, g.lv0, g.swX);
             veh[o + 5] = veh[o + 5] & ~(3 << 9 | NASTY) | from + veh[o + 6] + 1 << 9;
             veh[o + 6] = 0;
             veh[o + 7] = -gt;
-          } else veh[o + 1] = from + (m > 0 ? veh[o + 6] * sCurve(m) : 0) + sway(type, veh[o + 8], gt, lv, 0, g.lv0);
+          } else veh[o + 1] = from + (m > 0 ? veh[o + 6] * sCurve(m) : 0) + sway(type, veh[o + 8], gt, lv, 0, g.lv0, g.swX);
         }
-      } else if (type <= T_TAXI) veh[o + 1] = fromLane(veh[o + 5]) + sway(type, veh[o + 8], gt, lv, 0, g.lv0);
+      } else if (type <= T_TAXI) veh[o + 1] = fromLane(veh[o + 5]) + sway(type, veh[o + 8], gt, lv, 0, g.lv0, g.swX);
       let fl = veh[o + 5];
       if (type !== T_BLOCK) veh[o + 3] = g.vt + laneV(veh[o + 1]) * lr + (type < T_TAXI ? breathe(veh[o + 8], gt, 1) : 0);
       if (type === T_WEAVE) {
@@ -1729,18 +1767,19 @@
       g.pC += G.ptsCell * mult;
       out.push({ k: "cell" });
       if (!inp.nitro && g.nstock < G.nitroMax) {
-        g.nch += 1 / nitroNeed(lv, ez);
+        g.nch += 1 / nitroNeed(lv, ezS);
         if (g.nch >= 1 - 1e-9) {
           g.nstock++;
           g.charges++;
           g.nch = g.nstock < G.nitroMax ? Math.max(0, g.nch - 1) : 0;
-          out.push({ k: "charge", n: g.nstock, l: g.lives });
+          out.push({ k: "charge", n: g.nstock, l: g.lives, h: healLeft(g) });
         }
       }
     }
     const held = inp.tapes ?? G.tapesMax;
     if (!g.tpOn) {
       if (held >= G.tapesMax) g.tpAt += DT2;
+      else if (ezS && gt < g.tpAt) g.tpAt -= DT2 * ((ezS > 0 ? 1 + EASE.tape * ezS : 1 / (1 - EASE.tape * ezS)) - 1);
       else if (gt >= g.tpAt) {
         const z = gd + aheadFor(g) - 4, pref = ((Math.imul(g.seed ^ 5369127, 2654435761) >>> 0) + g.tpN * 7) % 3 - 1;
         const busy = (l) => {
@@ -1790,10 +1829,10 @@
     }
     const lvN = Math.floor(lv);
     if (lvN !== g.lvN) {
+      out.push({ k: "level", n: lvN, up: lvN > g.lvN ? 1 : 0 });
       g.lvN = lvN;
-      out.push({ k: "level", n: lvN });
     }
-    const wd = (gd - g.wd0) / (1 + EASE.star * ez);
+    const wd = (gd - g.wd0) / (1 + EASE.star * ezP);
     let floor = 1;
     while (floor < 5 && wd >= G.starAt[floor]) floor++;
     floor = Math.max(floor, lv >= G.starFloorLv[3] ? 4 : lv >= G.starFloorLv[2] ? 3 : lv >= G.starFloorLv[1] ? 2 : 1);
@@ -1895,7 +1934,7 @@
             if (nasty) {
               g.cuts++;
               veh[pick + 5] |= NASTY;
-              g.cutNext = gt + ramp(G.cut, lv) * (1 + EASE.cut * ez) * (0.6 + 0.8 * rnd(g));
+              g.cutNext = gt + ramp(G.cut, lv) * (1 + EASE.cut * ezG) * (0.6 + 0.8 * rnd(g));
             } else g.flowNext = gt + ramp(G.flow, lv) * (0.6 + 0.8 * rnd(g));
             out.push({ k: nasty ? "cutin" : "drift", lane: to, from });
             break;
@@ -2677,7 +2716,7 @@
         } else if (e.type === "ease") {
           if (cruise && st.run > 0 && !st.over) {
             setEase(st.g, e.e);
-            this._gev.push({ t: T, k: "ease", e: st.g.ez });
+            this._gev.push({ t: T, k: "ease", e: st.g.ez, p: [st.g.ezT, st.g.ezG, st.g.ezP, st.g.ezS] });
           }
         } else if (e.type === "revive") {
           if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T);

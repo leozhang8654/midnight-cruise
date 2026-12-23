@@ -1,12 +1,12 @@
-// Difficulty algorithms for the test bench. An algorithm is { name, note, create({ seed, lv0 }) → run } where a run is
+// Difficulty algorithms for the test bench. An algorithm is { name, note, start? (the level its runs start at), create({ seed, lv0 }) → run } where a run is
 //   { every: seconds between decisions, sample?(tl, T) (called every step, to watch), decide(o) → { rate?, ease? } | null, result?() }
 // and o = { tl, T, t (seconds into the run), st, g, lv (the level now), hits (times of the hits so far) }.
 // It steers the game only through the timeline's 'pace' event: the threat level climbs at rate × the usual pace from then on
-// (0 holds it; it never comes down). A run of the bench calls decide every `every` seconds of scene time.
+// (0 holds it, under 0 brings it back down). A run of the bench calls decide every `every` seconds of scene time.
 import { SkillObserver } from '../../js/skill.js';
 import { GAME } from '../../js/cue.js';
 import { Dda } from '../../js/dda.js';
-import { DdaRl } from '../../js/dda-rl.js';
+import { DdaRl, RL } from '../../js/dda-rl.js';
 import { POLICY } from '../../js/dda-policy.js';
 
 export const ALGOS = {
@@ -59,6 +59,7 @@ export const ALGOS = {
   },  // the learned controller (js/dda-rl.js with the network in js/dda-policy.js), exactly as it runs in the browser with ?dda=2
   rl: {
     note: '强化学习的动态难度（js/dda-rl.js，?dda=2）',
+    start: RL.START,                 // (its runs start part-way up, unless the bench is told a starting level)
     create: () => {
       const ob = new SkillObserver(), rl = new DdaRl(ob, POLICY); let r60 = null;
       return {

@@ -15,7 +15,7 @@
 import { Timeline } from '../../js/timeline.js';
 import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP, threatGrid, searcher } from '../../js/foresight.js';
-import { lvOf } from '../../js/game.js';
+import { lvOf, easeIs } from '../../js/game.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
 
@@ -48,8 +48,9 @@ export const C0 = 1.9;      // where the run's cruise starts on the timeline (st
 // Returns the measures the bench reports.
 export function drive(seed, secs, style, opt = {}) {
   const tl = new Timeline(), end = C0 + secs, rnd = rng32(seed * 2654435761 + 17), sk0 = typeof style === 'string' ? STYLES[style] : style;
-  tl.add('start', 1, { seed, ...(opt.lv ? { lv: opt.lv } : {}) }); tl.add('skip', 1.5);
-  const algo = opt.algo ? opt.algo.create({ seed, lv0: opt.lv || 0 }) : null;
+  const lv0 = opt.lv || opt.algo?.start || 0;
+  tl.add('start', 1, { seed, ...(lv0 ? { lv: lv0 } : {}) }); tl.add('skip', 1.5);
+  const algo = opt.algo ? opt.algo.create({ seed, lv0 }) : null;
   let pend = [], last = 0, fireAt = 0, firstOver = null, final = null, rewinds = 0, reviveAt = 0, met = 0, gevAt = 0, nextAlgo = C0 + (algo?.every ?? 5), nextTrap = C0 + 1, trapped = 0, inTrap = false;
   const hitT = [], trapT = [], eases = [], lvAt = {}, marks = [30, 60, 120, 180, 300].filter((m) => m <= secs), paces = [];
   let sk = sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0;
@@ -73,7 +74,7 @@ export function drive(seed, secs, style, opt = {}) {
       nextAlgo = T + algo.every;
       const r = algo.decide({ tl, T, t: T - C0, st, g: st.g, lv: lvOf(st.g), hits: hitT });
       if (r && Number.isFinite(r.rate) && r.rate !== st.g.lvR) { tl.add('pace', T, { rate: r.rate }); paces.push([+(T - C0).toFixed(2), r.rate]); }
-      if (r && Number.isFinite(r.ease) && r.ease !== (st.g.ez || 0)) { tl.add('ease', T, { e: r.ease }); eases.push([+(T - C0).toFixed(2), r.ease]); }
+      if (r && r.ease !== undefined && !easeIs(st.g, r.ease)) { tl.add('ease', T, { e: r.ease }); eases.push(Array.isArray(r.ease) ? [+(T - C0).toFixed(2), +((r.ease[0] + r.ease[1] + r.ease[2]) / 3).toFixed(3), r.ease.slice()] : [+(T - C0).toFixed(2), r.ease]); }   // (the easing of the road as one number; its four parts if they were set apart)
     }
     if (T < st.hold) continue;
     const g = st.g, tb = tl.turboAt(T);

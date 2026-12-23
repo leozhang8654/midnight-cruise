@@ -63,7 +63,7 @@ export class SkillObserver {
   _newRun(g) {
     this.run = {
       lane: 0, gtMax: 0, replayTo: -1, lives: g.lives, passed: g.passed, cells: g.cells, nstock: g.nstock,
-      probes: [], attacks: [], last: null, hitGt: -1e9, hitTimes: [], ease: 1, decideAt: DECIDE_EVERY, lv0: g.lv0 || 0, sug: g.lv0 || 0,
+      probes: [], attacks: [], last: null, hitGt: -1e9, hitTimes: [], hitPol: [], ease: 1, decideAt: DECIDE_EVERY, lv0: g.lv0 || 0, sug: g.lv0 || 0,
       hold: 0, pressure: 0, dens: 0, densAt: -1, onLastLifeAt: -1, drive0: this.drive, startGt: g.gt,
       atks: 0, avoided: 0, gainGt: -1e9,
       // for summary(): this run only
@@ -138,7 +138,7 @@ export class SkillObserver {
           const by = e.by ?? 'crash';             // (a crash on the last life carries no cause: it was a vehicle)
           R.hits[by] = (R.hits[by] || 0) + 1;      // (every hit is listed, the replayed ones too; the rating counts each place once)
           R.hitGt = et;
-          if (!replay) R.hitTimes.push(et);
+          if (!replay) { R.hitTimes.push(et); R.hitPol.push(by === 'crash' || by === 'swipe' ? 0 : 1); }     // (dealt by the police, or met in the traffic)
           if (replay) break;
           if (by === 'swipe') this.selfHits++;
           const kind = by === 'hook' ? 'ram' : by === 'heli' ? null : by === 'slam' ? 'slam' : null;
@@ -313,6 +313,7 @@ export class SkillObserver {
       // the driver's way of playing (a minute, and per burst): not part of the rating, but it explains their moves
       style: { cellsPerMin: this.drive > 0.2 ? Math.round(this.style.cells / this.drive) : null, nearsPerMin: this.drive > 0.2 ? +(this.style.nears / this.drive).toFixed(1) : null, smashesPerBurst: this.nitro.fired ? +(this.style.smashes / this.nitro.fired).toFixed(1) : null },
       hitAges: R ? R.hitTimes.filter((t) => R.gtMax - t < 120).map((t) => +(R.gtMax - t).toFixed(1)) : [],     // seconds since each hit of the last two minutes
+      hitPolice: R ? R.hitPol.filter((_, i) => R.gtMax - R.hitTimes[i] < 120) : [],     // … and for each: 1 = dealt by the police, 0 = met in the traffic
       theta: +this.theta.toFixed(2), log: this.log.slice(-8),
     };
   }

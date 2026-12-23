@@ -31,7 +31,8 @@ function judge(r) {
   if (tl[tl.length - 1][0] < r.duration_s) tl.push([r.duration_s, Math.max(tl[tl.length - 1][1], r.end_lv || 0)]);
   const lvAt = (t) => { let i = 1; while (i < tl.length - 1 && tl[i][0] < t) i++; const [t0, a] = tl[i - 1], [t1, b] = tl[i]; return t1 > t0 ? a + (b - a) * Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : b; };
   const knobs = Array.isArray(S.knobs) ? S.knobs : [];
-  const easeAt = (t) => { let e = 0; for (const k of knobs) { if (k[0] > t) break; e = k[2]; } return e; };
+  // (the four parts of the easing where a run has them, else the one number for all of them; the supply made scarce counts as in training)
+  const easeAt = (t) => { let e = [0, 0, 0, 0]; for (const k of knobs) { if (k[0] > t) break; e = k.length >= 7 ? k.slice(3, 7) : [k[2], k[2], k[2], k[2]]; } return 1 - (1 - (e[0] + e[1] + e[2] + Math.max(0, e[3])) / 4) * (1 - num(REWARD.SCARCE) * (1 - Math.max(0, -e[3]))); };
   let steps = 0, inZone = 0, easy = 0, hard = 0, score = 0;
   for (let t = QUIET; t <= r.duration_s; t += DECIDE) {
     let h = 0; for (const x of hits) if (x <= t) h += Math.exp(-(t - x) / REWARD.TAU);

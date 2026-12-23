@@ -101,8 +101,13 @@ export const GAME = {
   // The threat level rises by one every lvEvery seconds of a run and never comes down. With it: the stars have a floor (from level
   // starFloorLv[1] never fewer than two, then three, then four); the police attack sooner (intervals ÷ (1 + cadence × level), level counted
   // up to lvCap); a driver is given less time to see anything coming (react: seconds at level 0, the least it ever gets, lost per level);
-  // more of the traffic comes in pairs and convoys; a nitro charge takes more cells (× (1 + nitroLv × level), at most × nitroLvMax)
-  lvEvery: 20, lvCap: 20, starFloorLv: [0, 4, 8, 14], cadence: 0.1, react: [0.72, 0.28, 0.034], nitroLv: 0.1, nitroLvMax: 5,
+  // more of the traffic comes in pairs and convoys; a nitro charge takes a few more cells (× (1 + nitroLv × level), at most × nitroLvMax)
+  lvEvery: 20, lvCap: 20, starFloorLv: [0, 4, 8, 14], cadence: 0.1, react: [0.72, 0.28, 0.034], nitroLv: 0.1, nitroLvMax: 1.5,
+  // The nitro stays plentiful all the way up (a charge never takes more than nitroLvMax times the cells of the first one). What
+  // gets scarce instead is what it used to bring with it: from level healLv[0] a burst gives the lost life back only when one
+  // other burst has been fired since the last time it did (every second burst), from healLv[1] two others (every third); and
+  // from level coolLv the bursts no longer cool the heat.
+  healLv: [15, 30], coolLv: 15,
   // The traffic is alive, and more so with every level.
   // sway: every car, van and taxi wanders across its lane: [lanes at level 0, more per level, at most] (a truck a third of that)
   // sigBlink, sigMove: a lane change is signalled, then steered: [seconds at level 0, the least, lost per level] — so they get more sudden

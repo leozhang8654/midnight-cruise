@@ -1,6 +1,6 @@
 // One practice run for the learner, that can be stopped at every decision and copied: a simulated driver on a seeded road
 // (the same driver, line for line, as tools/sim/drivers.mjs drive(): tools/rl/test.mjs checks the two stay alike), the learned
-// controller's two knobs, and a score for every decision. What "doing well" means is all in REWARD below.
+// controller's knobs (the pace, and the four parts of the easing), and a score for every decision. What "doing well" means is all in REWARD below.
 //
 //   const run = new Run({ seed, style, lv, first });
 //   let d = run.toDecision();            // → { x (what the network sees), r (the score of the step before), done }
@@ -9,7 +9,7 @@
 import { Timeline } from '../../js/timeline.js';
 import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
-import { lvOf, PACE_MAX } from '../../js/game.js';
+import { lvOf, easeIs } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
 import { RL, features, stepTo, capK, rails, hitAge } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
@@ -23,13 +23,16 @@ import { STYLES, C0 } from '../sim/drivers.mjs';
 //          falls, to 0 at twice the top of the zone (too hard; never under 0, so that driving on is always worth more than
 //          the run ending). Under it (too easy) the score is how near the game is to the hardest it can be for this
 //          driver: the level as a share of GAME.lvCap (where the game stops getting harder), times the share of the easing
-//          taken off. A driver nothing can touch at the top level on an uneased road scores 1: there is nothing left to do.
+//          taken off (its four parts count alike), and a tenth (SCARCE) is kept for the supply made scarce. A driver nothing
+//          can touch at the top level, on an uneased road, with the spare tapes made rare scores 1: there is nothing left to do.
 //   over   a crash that costs a rewind tape; END when the run ends for good (and nothing more is scored after it)
-//   flip   a knob turned back within FLIP_T s of being turned the other way; move: any turn of a knob (a small cost: stay steady)
-export const REWARD = { VER: 3, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98 };
+//   flip   a knob turned back within FLIP_T s of being turned the other way; move: any turn of a knob (a small cost: stay steady).
+//          The four parts of the easing count as one knob here.
+export const REWARD = { VER: 4, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98, SCARCE: 0.1 };
 // h: hits a minute of late · top: 0 … 1, how near the game is to its hardest
 export const zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(0, 1 - (h - b) / b); };
-export const topOf = (g, ease) => Math.min(1, lvOf(g) / GAME.lvCap) * (1 - ease);
+// ez: the four parts of the easing (see, room, police, supply)
+export const topOf = (g, ez) => Math.min(1, lvOf(g) / GAME.lvCap) * (1 - (ez[0] + ez[1] + ez[2] + Math.max(0, ez[3])) / 4) * (1 - REWARD.SCARCE * (1 - Math.max(0, -ez[3])));
 
 const S = SKILL, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, k) => ({ lag: a.lag + (b.lag - a.lag) * k, lapse: a.lapse + (b.lapse - a.lapse) * k, late: [a.late[0] + (b.late[0] - a.late[0]) * k, a.late[1] + (b.late[1] - a.late[1]) * k], horizon: a.horizon + (b.horizon - a.horizon) * k });
@@ -70,8 +73,8 @@ export class Run {
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
-      first, rate: 1, ease: 0, easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
-      acc: 0, open: false, pTapes: 0, lastMove: [[0, -1e9], [0, -1e9]] }); // the score of the step in progress
+      first, rate: 1, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
+      acc: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]) }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
   rnd() {
@@ -79,11 +82,12 @@ export class Run {
     let a = this.rs; a |= 0; a = (a + 0x6d2b79f5) | 0; this.rs = a; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   get t() { return this.T - C0; }
+  get ease() { return +((this.ez[0] + this.ez[1] + this.ez[2]) / 3).toFixed(3); }      // (the easing of the road as one number)
   // the hits of late, as hits a minute
   heat() { let h = 0; const t = this.t; for (const x of this.hitT) h += Math.exp(-(t - x) / REWARD.TAU); return h * 60 / REWARD.TAU; }
   _settle(dead) {
     if (!this.open) return 0;
-    const r = this.acc + (dead ? -REWARD.END : zone(this.heat(), topOf(this.st.g, this.ease))) - REWARD.OVER * Math.max(0, this.pTapes - this.st.tapes);
+    const r = this.acc + (dead ? -REWARD.END : zone(this.heat(), topOf(this.st.g, this.ez))) - REWARD.OVER * Math.max(0, this.pTapes - this.st.tapes);
     this.open = false; this.acc = 0; return r;
   }
   // drive on to the next decision (or to the end of the run, or to `until` seconds into it)
@@ -106,29 +110,34 @@ export class Run {
       if (T >= this.nextAlgo) {
         this.nextAlgo = T + 1;
         const g = st.g, t = g.gt;
-        if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.ez || 0) !== this.ease) && this.sent) this._set(this.rate, this.ease);
+        if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || !easeIs(g, this.ez)) && this.sent) this._set(this.rate, this.ez);
         else if (t >= this.next) {
           this.r0 = this.rules.rate; this.e0 = this.rules.ease;
           this.next = t + RL.DECIDE; this.rules.decide(t);
-          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { const s = this.ob.snapshot(); this.hitAge = hitAge(s); this.mid = true; return { x: features(s, g, t, this.rate, this.ease, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
+          if (t >= (this.first ? RL.QUIET_FIRST : RL.QUIET)) { const s = this.ob.snapshot(); this.hitAge = hitAge(s); this.mid = true; return { x: features(s, g, t, this.rate, this.ez, this.rules.rate, this.rules.ease), r: this._settle(false), done: false }; }
         }
       }
       this._drive();
     }
   }
-  _set(rate, ease) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (Number.isFinite(ease) && ease !== (g.ez || 0)) this.tl.add('ease', this.T, { e: ease }); }
+  _set(rate, ez) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (ez && !easeIs(g, ez)) this.tl.add('ease', this.T, { e: ez.slice() }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
   // (within the rails of js/dda-rl.js, as in the game)
-  act(k) { const g = this.st.g; k = capK(k, g); const [rate, ease] = rails(this, stepTo(this.rate, this.ease, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ease); }
-  // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure)
+  act(k) { const g = this.st.g; k = capK(k, g); const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ez); }
+  // … or set the knobs outright (for scoring another controller, js/dda.js say, by the same measure) · ease: the four parts,
+  // or one number for all of them
   set(rate, ease) {
     if (!this.mid) throw new Error('not at a decision');
-    const d = [Math.sign(rate - this.rate), Math.sign(ease - this.ease)];       // (a knob already at its stop does not move)
+    const ez = Array.isArray(ease) ? ease : [ease, ease, ease, ease], d = [Math.sign(rate - this.rate), ...ez.map((v, i) => Math.sign(v - this.ez[i]))];       // (a knob already at its stop does not move)
     this.acc = 0;
-    d.forEach((m, i) => { if (!m) return; this.acc -= REWARD.MOVE; const [was, at] = this.lastMove[i]; if (was && was !== m && this.t - at < REWARD.FLIP_T) this.acc -= REWARD.FLIP; this.lastMove[i] = [m, this.t]; });
+    // (the cost of a move and of a turn back: once for the pace, once for the easing however many of its parts moved)
+    let flip = 0;
+    d.forEach((m, i) => { if (!m) return; this.moves++; const [was, at] = this.lastMove[i]; if (was && was !== m && this.t - at < REWARD.FLIP_T) flip |= i ? 2 : 1; this.lastMove[i] = [m, this.t]; });
+    this.acc -= REWARD.MOVE * ((d[0] ? 1 : 0) + (d.slice(1).some((m) => m) ? 1 : 0)) + REWARD.FLIP * ((flip & 1) + (flip >> 1));
     if (rate < this.rate) this.downAt = this.st.g.gt;
-    if (ease !== this.ease) this.easeAt = this.st.g.gt;
-    if (rate !== this.rate || ease !== this.ease) { this.moves += (rate !== this.rate) + (ease !== this.ease); const o = {}; if (rate !== this.rate) o.rate = rate; if (ease !== this.ease) o.ease = ease; this.rate = rate; this.ease = ease; this.sent = 1; this._set(o.rate ?? NaN, o.ease ?? NaN); }
+    const eased = d.slice(1).some((m) => m);
+    if (eased) this.easeAt = this.st.g.gt;
+    if (d[0] || eased) { const r = d[0] ? rate : NaN; this.rate = rate; this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }
     this.open = true; this.pTapes = this.st.tapes;
     this.mid = false; this._drive();
   }
