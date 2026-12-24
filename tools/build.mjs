@@ -7,7 +7,7 @@
 //     reloads once if a newer build is live, so visitors never keep a stale copy from the browser cache.
 // Usage: cd tools && npm install && node build.mjs
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SAMPLE_FILES } from '../js/audio/samples.js';
@@ -25,13 +25,14 @@ const mainSrc = main.outputFiles[0].text;
 let css = readFileSync(R('css/style.css'), 'utf8').replace(/url\("\.\.\/fonts\/([^"]+)"\) format\("truetype"\)/g,
   (_, f) => `url("data:font/ttf;base64,${readFileSync(R('fonts/' + f)).toString('base64')}") format("truetype")`);
 const assets = Object.fromEntries(SAMPLE_FILES.map((n) => [n, readFileSync(R(`assets/samples/${n}.wav`)).toString('base64')]));
+const signs = Object.fromEntries(readdirSync(R('assets/signs')).filter((f) => f.endsWith('.jpg')).sort().map((f) => [f.slice(0, -4), 'data:image/jpeg;base64,' + readFileSync(R('assets/signs/' + f)).toString('base64')]));   // the billboards' artwork
 const safe = (s) => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 let html = readFileSync(R('index.html'), 'utf8')
   .replace(/\s*<link rel="preload"[^>]*>/g, '')
   .replace(/\s*<script>\/\*FILE-REDIRECT\*\/[^<]*<\/script>/, '')
   .replace('<link rel="stylesheet" href="css/style.css">', () => `<style>\n${css}\n</style>`)   // functions: no $-pattern expansion
   .replace('<script type="module" src="js/main.js"></script>',
-    () => `<script>window.__MC_WORKLET_SRC = ${safe(JSON.stringify(workletSrc))};\nwindow.__MC_ASSETS = ${JSON.stringify(assets)};</script>\n<script type="module">\n${safe(mainSrc)}\n</script>`);
+    () => `<script>window.__MC_WORKLET_SRC = ${safe(JSON.stringify(workletSrc))};\nwindow.__MC_ASSETS = ${JSON.stringify(assets)};\nwindow.__MC_SIGNS = ${JSON.stringify(signs)};</script>\n<script type="module">\n${safe(mainSrc)}\n</script>`);
 mkdirSync(R('dist'), { recursive: true });
 writeFileSync(R('dist/midnight-cruise.html'), html);
 // 3 · artifact variant: the host supplies the document shell (doctype/head/body), so emit content only,
