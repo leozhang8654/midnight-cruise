@@ -11,6 +11,8 @@ import { drive } from '../sim/drivers.mjs';
 import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 import { keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
+import { inputsOf } from '../../js/telemetry.js';
+import { replay } from '../replay.mjs';
 let bad = 0; const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
 // the start of the next run, from what a run showed of the driver
 { const sn = (rating, confidence = 1) => ({ rating, confidence }), K = RL.KEEP;
@@ -68,4 +70,15 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   const x = features(ob.snapshot(), g, 100, 0, [0.5, 0, 0, 1], 1, 0, mv), tail = x.slice(-5), near = (a, b) => Math.abs(a - b) < 1e-9, f = 1 - 10 / RL.FRESH;
   ok(x.length === RL.N_OBS && near(tail[0], -f) && near(tail[1], f) && tail[2] === 0 && tail[3] === 0 && near(tail[4], f) && features(ob.snapshot(), g, 100 + RL.FRESH, 0, [0.5, 0, 0, 1], 1, 0, mv).slice(-5).every((v) => v === 0), `the network sees the last moves of the knobs (${tail.map((v) => +v.toFixed(2)).join(' ')})`);
 }
+// a tester's inputs (js/telemetry.js) and back (tools/replay.mjs): a run played again from them alone is the same run, to the last digit
+{ let same = true, kinds = new Set();
+  for (const [style, seed] of [['novice', 31], ['skilled', 32], ['daredevil', 33]]) {
+    const run = new Run({ seed, style, lv: seed % 3 }), rnd = rng32(seed);
+    for (;;) { const d = run.toDecision(120); if (d.done || d.cut) break; run.act(join(HEADS.map((h) => Math.floor(rnd() * h)))); }
+    const tl = run.tl, ev = tl._gev.find((e) => e.k === 'run'), end = tl._T, g = tl.stateAt(end).g;
+    const inp = JSON.parse(JSON.stringify(inputsOf(tl, { runT: ev.t, C: ev.C, s0: ev.s, g }, end))), again = replay(inp), g2 = again.tl.stateAt(again.end).g;
+    for (const e of inp.e) kinds.add(e[1]);
+    same &&= ['score', 'gd', 'gt', 'lives', 'cells', 'passed', 'near', 'bursts', 'lvN', 'rs'].every((k) => g[k] === g2[k]) && inp.l.length > 20;
+  }
+  ok(same && kinds.has('t') && kinds.has('pace') && kinds.has('ease'), 'a run played again from its recorded inputs alone (lane changes, nitro, the knobs) is the same run'); }
 console.log(bad ? `${bad} FAILED` : 'all ok'); process.exit(bad ? 1 : 0);

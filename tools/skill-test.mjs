@@ -1,12 +1,13 @@
 // Can the skill observer (js/skill.js) tell drivers apart? Drives the simulated drivers of tools/human.mjs on the same seeds,
 // watches each run with a SkillObserver and prints what it concluded, at a few times and at the end.
-//   node tools/skill-test.mjs [seeds=6] [secs=300] [skills=novice,average,skilled,expert] [lv=0] [--log]
+//   node tools/skill-test.mjs [seeds=24] [secs=300] [skills=novice,average,skilled,expert] [lv=0] [--log]
 // The observer only reads, so the runs themselves are exactly the ones tools/human.mjs reports.
+// (24 seeds: the skilled and the expert driver are a point or two apart, and on six seeds the medians can come out either way round)
 import { drive, SKILL } from './human.mjs';
 import { SkillObserver } from '../js/skill.js';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), showLog = process.argv.includes('--log');
-const [n = '6', secs = '300', skills = 'novice,average,skilled,expert', lv = '0'] = args;
+const [n = '24', secs = '300', skills = 'novice,average,skilled,expert', lv = '0'] = args;
 const AT = [30, 60, 120, 180, 300, 600].filter((t) => t <= +secs);
 const med = (a) => { const s = a.filter((v) => v !== null && v !== undefined).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 const f = (v, w = 4) => String(v ?? '—').padStart(w);

@@ -33,10 +33,11 @@ export class MLP {
 
 export class Adam {
   constructor(n, lr) { this.m = new Float64Array(n); this.v = new Float64Array(n); this.t = 0; this.lr = lr; }
-  step(p, g, clip = 0.5) {
+  // (wd: weight decay, apart from the gradient step: what keeps a larger network from fitting the luck in its lessons)
+  step(p, g, clip = 0.5, wd = 0) {
     let norm = 0; for (let i = 0; i < g.length; i++) norm += g[i] * g[i]; norm = Math.sqrt(norm); const s = norm > clip ? clip / norm : 1;
     this.t++; const b1 = 0.9, b2 = 0.999, c1 = 1 - b1 ** this.t, c2 = 1 - b2 ** this.t;
-    for (let i = 0; i < p.length; i++) { const gi = g[i] * s; this.m[i] = b1 * this.m[i] + (1 - b1) * gi; this.v[i] = b2 * this.v[i] + (1 - b2) * gi * gi; p[i] -= this.lr * (this.m[i] / c1) / (Math.sqrt(this.v[i] / c2) + 1e-8); }
+    for (let i = 0; i < p.length; i++) { const gi = g[i] * s; this.m[i] = b1 * this.m[i] + (1 - b1) * gi; this.v[i] = b2 * this.v[i] + (1 - b2) * gi * gi; p[i] -= this.lr * ((this.m[i] / c1) / (Math.sqrt(this.v[i] / c2) + 1e-8) + wd * p[i]); }
   }
 }
 export const softmax3 = (z, o) => { const m = Math.max(z[o], z[o + 1], z[o + 2]), a = Math.exp(z[o] - m), b = Math.exp(z[o + 1] - m), c = Math.exp(z[o + 2] - m), s = a + b + c; return [a / s, b / s, c / s]; };

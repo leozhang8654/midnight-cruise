@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, easeIs } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved, ceilAt } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
@@ -28,11 +28,15 @@ import { STYLES, C0 } from '../sim/drivers.mjs';
 //   over   a crash that costs a rewind tape; END when the run ends for good (and nothing more is scored after it)
 //   flip   a knob turned back within FLIP_T s of being turned the other way; move: any turn of a knob (a small cost: stay steady).
 //          The four parts of the easing count as one knob here.
-export const REWARD = { VER: 4, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98, SCARCE: 0.1 };
+//   open   in the first OPEN s of a run the level is held against the fastest climb the controller's rails allow from where the
+//          run started (RL.CEIL in js/dda-rl.js), not against the game's hardest: no controller may be further up yet, so a
+//          run is not "too easy" for that. A slower climb than the rails allow still is. (VER 4 had no such opening:
+//          topOf() without a time gives its mark, and a Run adds both up, R4 beside the scores it hands out.)
+export const REWARD = { VER: 5, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98, SCARCE: 0.1, OPEN: 60 };
 // h: hits a minute of late · top: 0 … 1, how near the game is to its hardest
 export const zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(0, 1 - (h - b) / b); };
 // ez: the four parts of the easing (see, room, police, supply)
-export const topOf = (g, ez) => Math.min(1, lvOf(g) / GAME.lvCap) * (1 - (ez[0] + ez[1] + ez[2] + Math.max(0, ez[3])) / 4) * (1 - REWARD.SCARCE * (1 - Math.max(0, -ez[3])));
+export const topOf = (g, ez, t = Infinity) => Math.min(1, lvOf(g) / (t < REWARD.OPEN ? Math.max(1, Math.min(GAME.lvCap, ceilAt(t, g.lv0 || 0))) : GAME.lvCap)) * (1 - (ez[0] + ez[1] + ez[2] + Math.max(0, ez[3])) / 4) * (1 - REWARD.SCARCE * (1 - Math.max(0, -ez[3])));
 
 const S = SKILL, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mix = (a, b, k) => ({ lag: a.lag + (b.lag - a.lag) * k, lapse: a.lapse + (b.lapse - a.lapse) * k, late: [a.late[0] + (b.late[0] - a.late[0]) * k, a.late[1] + (b.late[1] - a.late[1]) * k], horizon: a.horizon + (b.horizon - a.horizon) * k });
@@ -41,9 +45,9 @@ export const rng32 = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Ma
 
 // A driver drawn at random between (and a little beyond) the four of tools/human.mjs, so the learner meets a crowd and not
 // eleven faces. No fumbles and no missed swipes: those two styles are kept out of training, to test on drivers it never met.
-export function randomStyle(rnd) {
+export function randomStyle(rnd, lean = {}) {         // (lean: the share of weak drivers and of daredevils, where the training wants more of them)
   // (a third of the drivers are drawn from the weak end: a beginner who is driven off the road is the worst the game can do)
-  const c = (v) => clamp(v, 0, 1), u = rnd() < 0.33 ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
+  const c = (v) => clamp(v, 0, 1), u = rnd() < (lean.weak ?? 0.33) ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
   const N = S.novice, X = S.expert, n = rnd(), nitro = n < 0.6 ? 'balanced' : n < 0.8 ? 'hoard' : 'eager';
   // (a driver is not always the same from start to end: some get better as they go, some tire, and now and then the wheel
   // changes hands. The last two are what a controller that only ever met steady drivers handles worst.)
@@ -51,7 +55,7 @@ export function randomStyle(rnd) {
   if (kind < 0.12) return { learn: ['novice', rnd() < 0.5 ? 'expert' : 'skilled', 20 + Math.floor(rnd() * 40)], nitro };
   if (kind < 0.20) return { learn: [pick(['expert', 'skilled']), pick(['novice', 'average']), 40 + Math.floor(rnd() * 60)], nitro };
   if (kind < 0.26) return { swap: [pick(['expert', 'skilled', 'average']), pick(['novice', 'average']), 60 + Math.floor(rnd() * 140)], nitro };
-  return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < 0.15 ? { dare: true } : {}) };
+  return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < (lean.dare ?? 0.15) ? { dare: true } : {}) };
 }
 
 // a copy of anything made of plain data (objects keep their class, shared parts stay shared)
@@ -79,7 +83,7 @@ export class Run {
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
       first, rate: 1, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
-      acc: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
+      acc: 0, R4: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
   rnd() {
@@ -92,7 +96,9 @@ export class Run {
   heat() { let h = 0; const t = this.t; for (const x of this.hitT) h += Math.exp(-(t - x) / REWARD.TAU); return h * 60 / REWARD.TAU; }
   _settle(dead) {
     if (!this.open) return 0;
-    const r = this.acc + (dead ? -REWARD.END : zone(this.heat(), topOf(this.st.g, this.ez))) - REWARD.OVER * Math.max(0, this.pTapes - this.st.tapes);
+    const h = this.heat(), g = this.st.g, rest = this.acc - REWARD.OVER * Math.max(0, this.pTapes - this.st.tapes);
+    const r = rest + (dead ? -REWARD.END : zone(h, topOf(g, this.ez, this.t)));
+    this.R4 += rest + (dead ? -REWARD.END : zone(h, topOf(g, this.ez)));
     this.open = false; this.acc = 0; return r;
   }
   // drive on to the next decision (or to the end of the run, or to `until` seconds into it)
