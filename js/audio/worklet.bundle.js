@@ -1524,6 +1524,7 @@
         g.polT = gt;
         out.push({ k: "outrun", who: "pol" });
       }
+      if (healReady(g)) out.push({ k: "plus" });
       if (g.lives < 2 && healReady(g)) {
         g.lives = 2;
         g.pcl = 0;

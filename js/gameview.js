@@ -178,27 +178,34 @@ function makeSkyline() {
       uniform float uT, uA; uniform vec3 cFill, cFog, cA, cB; varying vec3 vW;
       ${HASH}
       void main(){
-        float x = vW.x, y = vW.y, open = smoothstep(360.0, 1000.0, abs(x));
+        float x = vW.x, y = vW.y;
         vec3 col = vec3(0.0); float a = 0.0;
         for (int L = 0; L < 2; L++) {
           float fl = float(L), bw = mix(170.0, 105.0, fl), u = x / bw + fl * 0.37;
           float id = floor(u), fx = fract(u), r = h11(id * 1.37 + fl * 17.0 + 3.0);
+          float open = smoothstep(360.0, 1000.0, abs((id + 0.5 - fl * 0.37) * bw));     // one value per tower (per pixel it sheared every roof into a blade)
           float hgt = (0.32 + 0.68 * r * r) * mix(1180.0, 700.0, fl) * open;
-          float w = 0.5 + 0.42 * h11(id * 7.1 + 1.0), cx = abs(fx - 0.5);
-          float top = hgt * (cx < w * 0.5 ? 1.0 : 0.0) + (cx < w * 0.24 && h11(id * 3.3) > 0.45 ? hgt * 0.16 : 0.0);
-          if (y < top && cx < w * 0.5) {
+          float w = 0.5 + 0.42 * h11(id * 7.1 + 1.0), cx = abs(fx - 0.5), kind = h11(id * 3.3 + fl * 9.0);
+          // flat-roofed towers: a plain slab, one with a set-back upper storey, or a stepped crown; the tall ones carry a mast
+          float t1 = hgt * (kind > 0.3 ? 0.84 : 1.0), w2 = w * (kind > 0.66 ? 0.62 : 0.74), t2 = kind > 0.66 ? hgt * 0.94 : hgt, w3 = w * 0.36;
+          float hw = y < t1 ? w * 0.5 : y < t2 ? w2 * 0.5 : y < hgt ? w3 * 0.5 : 0.0;
+          float mast = r > 0.72 && open > 0.5 ? hgt * 0.07 + 26.0 : 0.0, top = hgt + mast;
+          bool inMast = y >= hgt && y < top && cx * bw < 1.6;
+          if (hgt > 1.0 && (cx < hw || inMast)) {
             float near = mix(0.5, 1.0, fl);
             vec3 body = mix(cFog, cFill, 0.55 + 0.4 * near);
             vec2 wp = vec2((fx - 0.5) * bw / 9.0, y / 14.0), wc = floor(wp), wf = fract(wp);
             float lit = step(0.7, h21(wc + id * 13.0 + fl * 5.0)) * step(0.25, wf.x) * step(wf.x, 0.75) * step(0.3, wf.y) * step(wf.y, 0.68);
+            lit *= step(cx, hw - 0.035) * (inMast ? 0.0 : 1.0);                         // no half windows on a corner
             vec3 wcol = mix(cA, cB, step(0.55, h21(wc.yx + id)));
             float band = step(0.972, fract(y / 131.0 + r)) * step(0.3, r);
-            float edge = smoothstep(w * 0.5 - 0.02, w * 0.5, cx) * 0.35;
-            col = body + (wcol * lit * 1.1 + cB * band * 1.3 + cA * edge * 0.3) * near;
+            float roof = (step(abs(y - t1 + 3.0), 3.0) + step(abs(y - t2 + 3.0), 3.0) * step(0.66, kind) + step(abs(y - hgt + 3.0), 3.0)) * (inMast ? 0.0 : 1.0);
+            float edge = smoothstep(hw - 0.02, hw, cx) * 0.35;
+            col = body + (wcol * lit * 1.1 + cB * band * 1.3 + cA * edge * 0.3 + cB * min(roof, 1.0) * 0.55) * near;
             a = 1.0;
           }
-          vec2 bp = vec2((fx - 0.5) * bw, y - top - 6.0);                 // beacon on the tallest towers
-          if (r > 0.72 && open > 0.5) { float bk = exp(-dot(bp, bp) / 30.0); col += vec3(1.0, 0.15, 0.2) * bk * (0.5 + 0.5 * sin(uT * 2.2 + id)) * 1.6; a = max(a, bk); }
+          vec2 bp = vec2((fx - 0.5) * bw, y - top - 5.0);                 // beacon on the mast of the tallest towers
+          if (mast > 0.0) { float bk = exp(-dot(bp, bp) / 30.0); col += vec3(1.0, 0.15, 0.2) * bk * (0.5 + 0.5 * sin(uT * 2.2 + id)) * 1.6; a = max(a, bk); }
         }
         col = mix(col, cFog, smoothstep(260.0, 0.0, y) * 0.6);
         gl_FragColor = vec4(col, a * uA);
@@ -209,75 +216,188 @@ function makeSkyline() {
 }
 
 // ── roadside advertising and road signs: drawn once to canvas (fictional brands) ──
+// Billboards come in four formats (the place and the spacing are the same for all of them): the classic wide board,
+// a tall neon blade, a small single-post board and a long panorama.
+const BB_FMT = {
+  wide: { cw: 1024, ch: 432, w: 21.3, h: 9, y: 22, posts: [-6.5, 6.5] },
+  tall: { cw: 432, ch: 912, w: 7.6, h: 16, y: 19, posts: [0] },
+  small: { cw: 720, ch: 480, w: 12, h: 8, y: 14.5, posts: [0] },
+  mega: { cw: 1600, ch: 400, w: 34, h: 8.5, y: 25, posts: [-11, 0, 11] },
+};
 const ADS = [
-  { a: '#3ef4ff', b: '#0b1e3a', big: 'NEO CITY', small: 'CORE DISTRICT  12 KM  ·  WELCOME HOME', icon: 'city' },
-  { a: '#ff4fa8', b: '#3a0730', big: 'SYNTH COLA', small: 'TASTE THE NIGHT', icon: 'sun' },
-  { a: '#ffd23f', b: '#2a1a05', big: 'ARCADIA TOWERS', small: 'LIVE ABOVE THE CLOUDS  ·  NOW LEASING', icon: 'tower' },
-  { a: '#b8ff2e', b: '#0d2410', big: 'NITE 86 FM', small: 'ALL NIGHT  ·  NO STATIC', icon: 'wave' },
-  { a: '#ff8a3c', b: '#33100a', big: 'HYPERLINE', small: 'COAST TO CORE IN 9 MINUTES', icon: 'speed' },
+  { fmt: 'wide', art: 'neo-city', a: '#3ef4ff', b: '#0b1e3a', big: 'NEO CITY', small: 'CORE DISTRICT  12 KM  ·  WELCOME HOME', icon: 'city' },
+  { fmt: 'tall', art: 'motel', a: '#ff4fa8', b: '#2a0626', big: 'MOTEL', small: 'VACANCY', icon: 'arrow' },
+  { fmt: 'wide', art: 'synth-cola', a: '#ff4fa8', b: '#3a0730', big: 'SYNTH COLA', small: 'TASTE THE NIGHT', icon: 'sun' },
+  { fmt: 'small', art: 'video', a: '#ff8a3c', b: '#2a0d06', big: 'VIDEO', small: 'RENT 2 TAPES · KEEP 3 NIGHTS', icon: 'tape' },
+  { fmt: 'mega', art: 'arcadia-towers', a: '#ffd23f', b: '#2a1a05', big: 'ARCADIA TOWERS', small: 'LIVE ABOVE THE CLOUDS  ·  NOW LEASING', icon: 'skyline' },
+  { fmt: 'wide', art: 'hyperline', a: '#ff8a3c', b: '#33100a', big: 'HYPERLINE', small: 'COAST TO CORE IN 9 MINUTES', icon: 'speed' },
+  { fmt: 'tall', art: 'diner', a: '#3ef4ff', b: '#06202e', big: 'DINER', small: 'OPEN 24 H', icon: 'cup' },
+  { fmt: 'small', art: 'laser-bowl', a: '#ff4fa8', b: '#2c0620', big: 'LASER BOWL', small: 'LANES TILL DAWN', icon: 'ball' },
+  { fmt: 'wide', art: 'pixel-palace', a: '#c08bff', b: '#1c0a3a', big: 'PIXEL PALACE', small: 'ARCADE  ·  200 MACHINES  ·  EXIT 4', icon: 'stick' },
+  { fmt: 'mega', art: 'chrome-motors', a: '#3ef4ff', b: '#071a33', big: 'CHROME MOTORS', small: 'THE 1986 MODELS ARE HERE', icon: 'car' },
+  { fmt: 'tall', art: 'hotel-nova', a: '#ffd23f', b: '#2a1c04', big: 'HOTEL', small: 'NOVA ★★★', icon: 'star' },
+  { fmt: 'small', art: 'surf-shop', a: '#3ef4ff', b: '#06202e', big: 'SURF SHOP', small: 'BOARDS · WAX · REPAIRS', icon: 'wave' },
+  { fmt: 'wide', art: 'nite-86', a: '#b8ff2e', b: '#0d2410', big: 'NITE 86 FM', small: 'ALL NIGHT  ·  NO STATIC', icon: 'wave' },
+  { fmt: 'mega', art: 'welcome', a: '#3ef4ff', b: '#071a33', big: 'WELCOME TO NEO CITY', small: 'POPULATION 8,600,000', icon: 'skyline' },
+  { fmt: 'wide', art: 'coast-air', a: '#9fd0ff', b: '#0a1830', big: 'COAST AIR', small: 'NEO CITY TO ANYWHERE, NIGHTLY', icon: 'speed' },
+  { fmt: 'small', art: 'gas-food', a: '#ffd23f', b: '#2a1c04', big: 'GAS · FOOD', small: '2 KM AHEAD', icon: 'arrow' },
+  { fmt: 'mega', art: 'midnight-express', a: '#c08bff', b: '#1c0a3a', big: 'MIDNIGHT EXPRESS', small: 'WE DRIVE ALL NIGHT', icon: 'car' },
 ];
+// The printed artwork of each board is a picture in assets/signs/ (a single-file build hands them over in window.__MC_SIGNS);
+// until it has loaded, or if it is missing, the board shows the drawn version below.
+const signArt = (name) => (typeof window !== 'undefined' && window.__MC_SIGNS && window.__MC_SIGNS[name]) || `assets/signs/${name}.jpg`;
 function canvasTexture(W, H, draw) {
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'), t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8;
   const paint = () => { g.clearRect(0, 0, W, H); draw(g, W, H); t.needsUpdate = true; };
   paint();
+  t.userData.paint = paint;
   if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('700 80px "Chakra Petch"'), document.fonts.load('40px "VT323"')]).then(paint, () => {});   // again once the faces are in
   return t;
 }
-const adTexture = (ad) => canvasTexture(1024, 432, (g, W, H) => {
+const BIG = (z) => `italic 700 ${z}px "Chakra Petch", "Arial Narrow", sans-serif`, MONO = (z) => `${z}px "VT323", monospace`;
+const fit = (g, text, font, size, room, min) => { g.font = font(size); while (g.measureText(text).width > room && size > min) { size -= 2; g.font = font(size); } return size; };
+// the pictogram of an ad, in a box of about 220 × 240 around (cx, cy)
+function adIcon(g, ad, cx, cy) {
+  g.strokeStyle = ad.a; g.fillStyle = ad.a; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round';
+  const line = (...p) => { g.beginPath(); g.moveTo(cx + p[0], cy + p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(cx + p[i], cy + p[i + 1]); g.stroke(); };
+  if (ad.icon === 'sun') { for (let k = 0; k < 6; k++) { const y = cy - 92 + k * 34, hw = Math.sqrt(Math.max(0, 110 * 110 - (y + 10 - cy) ** 2)); g.fillRect(cx - hw, y, hw * 2, 20 - k * 2); } }
+  else if (ad.icon === 'city') { [[-90, 150], [-52, 220], [-14, 110], [24, 250], [62, 170]].forEach(([x, h]) => g.fillRect(cx + x, cy + 120 - h, 30, h)); }
+  else if (ad.icon === 'wave') { g.beginPath(); for (let x = -105; x <= 105; x += 3) { const y = cy + Math.sin(x * 0.085) * 62 * Math.exp(-((x / 105) ** 2) * 1.6); if (x === -105) g.moveTo(cx + x, y); else g.lineTo(cx + x, y); } g.stroke(); g.beginPath(); g.arc(cx, cy, 118, 0, Math.PI * 2); g.stroke(); }
+  else if (ad.icon === 'speed') { for (let k = 0; k < 5; k++) line(-100 + k * 16, -80 + k * 40, 40, -80 + k * 40); line(62, -104, 124, 0, 62, 104); }
+  else if (ad.icon === 'arrow') { line(-70, -40, 0, 40, 70, -40); line(-70, -100, 0, -20, 70, -100); }
+  else if (ad.icon === 'cup') { line(-60, -30, -48, 70, 48, 70, 60, -30, -60, -30); g.beginPath(); g.arc(cx + 72, cy + 16, 30, -1.2, 1.2); g.stroke(); for (const x of [-28, 0, 28]) line(x, -60, x + 10, -80, x - 4, -100, x + 8, -118); }
+  else if (ad.icon === 'tape') { g.strokeRect(cx - 105, cy - 66, 210, 132); for (const x of [-46, 46]) { g.beginPath(); g.arc(cx + x, cy - 4, 26, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(cx + x, cy - 4, 6, 0, Math.PI * 2); g.fill(); } line(-70, 66, -52, 38, 52, 38, 70, 66); }
+  else if (ad.icon === 'stick') { g.fillRect(cx - 90, cy + 40, 180, 50); line(0, 40, 0, -50); g.beginPath(); g.arc(cx, cy - 72, 30, 0, Math.PI * 2); g.fill(); g.clearRect(cx + 44, cy + 54, 22, 22); }
+  else if (ad.icon === 'star') { g.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 42 : 100, t = -Math.PI / 2 + k * Math.PI / 5; g[k ? 'lineTo' : 'moveTo'](cx + Math.cos(t) * r, cy + Math.sin(t) * r); } g.closePath(); g.stroke(); }
+  else if (ad.icon === 'ball') { g.beginPath(); g.arc(cx, cy, 92, 0, Math.PI * 2); g.stroke(); for (const [x, y] of [[-22, -34], [16, -42], [4, -6]]) { g.beginPath(); g.arc(cx + x, cy + y, 11, 0, Math.PI * 2); g.fill(); } }
+}
+const adTexture = (ad) => { const F = BB_FMT[ad.fmt]; let art = null; const tex = canvasTexture(F.cw, F.ch, (g, W, H) => {
+  if (art) { g.drawImage(art, 0, 0, W, H); return; }
   const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, ad.b); bg.addColorStop(1, '#05030c');
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
   g.strokeStyle = ad.a; g.lineWidth = 6; g.strokeRect(18, 18, W - 36, H - 36);
   g.globalAlpha = 0.35; g.lineWidth = 2; g.strokeRect(32, 32, W - 64, H - 64); g.globalAlpha = 1;
-  const cx = 190, cy = H / 2;                                                // pictogram on the left
-  g.strokeStyle = ad.a; g.fillStyle = ad.a; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round';
-  if (ad.icon === 'sun') { for (let k = 0; k < 6; k++) { const y = cy - 92 + k * 34, hw = Math.sqrt(Math.max(0, 110 * 110 - (y + 10 - cy) ** 2)); g.fillRect(cx - hw, y, hw * 2, 20 - k * 2); } }
-  else if (ad.icon === 'city') { [[-90, 150], [-52, 220], [-14, 110], [24, 250], [62, 170]].forEach(([x, h]) => g.fillRect(cx + x, cy + 120 - h, 30, h)); }
-  else if (ad.icon === 'tower') { g.beginPath(); g.moveTo(cx - 60, cy + 115); g.lineTo(cx - 18, cy - 125); g.lineTo(cx + 18, cy - 125); g.lineTo(cx + 60, cy + 115); g.stroke(); for (let k = 0; k < 6; k++) { const y = cy - 90 + k * 38, w = 22 + k * 7; g.beginPath(); g.moveTo(cx - w, y); g.lineTo(cx + w, y); g.stroke(); } }
-  else if (ad.icon === 'wave') { g.beginPath(); for (let x = -105; x <= 105; x += 3) { const y = cy + Math.sin(x * 0.085) * 62 * Math.exp(-((x / 105) ** 2) * 1.6); if (x === -105) g.moveTo(cx + x, y); else g.lineTo(cx + x, y); } g.stroke(); g.beginPath(); g.arc(cx, cy, 118, 0, Math.PI * 2); g.stroke(); }
-  else { for (let k = 0; k < 5; k++) { const y = cy - 80 + k * 40; g.beginPath(); g.moveTo(cx - 100 + k * 16, y); g.lineTo(cx + 40, y); g.stroke(); } g.beginPath(); g.moveTo(cx + 62, cy - 104); g.lineTo(cx + 124, cy); g.lineTo(cx + 62, cy + 104); g.stroke(); }
-  g.textBaseline = 'middle'; g.textAlign = 'left';                           // brand and tag line
-  let size = 132; const font = (s) => `italic 700 ${s}px "Chakra Petch", "Arial Narrow", sans-serif`;
-  g.font = font(size); while (g.measureText(ad.big).width > 600 && size > 56) { size -= 4; g.font = font(size); }
-  const tg = g.createLinearGradient(0, cy - 110, 0, cy + 20); tg.addColorStop(0, '#ffffff'); tg.addColorStop(1, ad.a);
-  g.fillStyle = tg; g.shadowColor = ad.a; g.shadowBlur = 26; g.fillText(ad.big, 372, cy - 42); g.shadowBlur = 0;
+  g.textBaseline = 'middle';
+  const glowText = (text, x, y, y0, y1) => { const tg = g.createLinearGradient(0, y0, 0, y1); tg.addColorStop(0, '#ffffff'); tg.addColorStop(1, ad.a); g.fillStyle = tg; g.shadowColor = ad.a; g.shadowBlur = 26; g.fillText(text, x, y); g.shadowBlur = 0; };
+  if (ad.fmt === 'tall') {                                                   // a neon blade: the name runs down it, letter by letter
+    g.textAlign = 'center';
+    const n = ad.big.length, top = 70, room = H - 330, step = room / n, size = Math.min(150, step * 1.02);
+    g.font = `700 ${size}px "Chakra Petch", "Arial Narrow", sans-serif`;
+    [...ad.big].forEach((ch, i) => glowText(ch, W / 2, top + step * (i + 0.5), top + step * i, top + step * (i + 1)));
+    g.fillStyle = ad.a; g.fillRect(60, H - 248, W - 120, 4);
+    g.save(); g.translate(W / 2, H - 150); g.scale(0.62, 0.62); adIcon(g, ad, 0, 0); g.restore();
+    g.fillStyle = '#f4eeff'; fit(g, ad.small, MONO, 60, W - 90, 26); g.fillText(ad.small, W / 2, H - 56);
+    return;
+  }
+  if (ad.fmt === 'small') {                                                  // a single-post board: pictogram over the name
+    g.textAlign = 'center';
+    g.save(); g.translate(W / 2, 150); g.scale(0.78, 0.78); adIcon(g, ad, 0, 0); g.restore();
+    fit(g, ad.big, BIG, 120, W - 110, 50); glowText(ad.big, W / 2, 318, 260, 370);
+    g.fillStyle = ad.a; g.fillRect(70, 378, W - 140, 4);
+    g.fillStyle = '#f4eeff'; fit(g, ad.small, MONO, 46, W - 110, 22); g.fillText(ad.small, W / 2, 420);
+    return;
+  }
+  if (ad.fmt === 'mega') {                                                   // a panorama: a strip of skyline or a car under the name
+    g.textAlign = 'center'; g.fillStyle = ad.a; g.globalAlpha = 0.28;
+    if (ad.icon === 'car') { g.beginPath(); g.moveTo(240, H - 60); g.lineTo(300, H - 130); g.lineTo(560, H - 150); g.lineTo(700, H - 215); g.lineTo(1010, H - 215); g.lineTo(1160, H - 140); g.lineTo(1340, H - 120); g.lineTo(1370, H - 60); g.closePath(); g.fill(); g.globalAlpha = 1; g.fillStyle = '#05030c'; for (const x of [480, 1150]) { g.beginPath(); g.arc(x, H - 62, 46, 0, Math.PI * 2); g.fill(); } }
+    else for (let x = 60, k = 0; x < W - 90; k++) { const bw = 34 + ((k * 37) % 5) * 12, bh = 60 + ((k * 53) % 9) * 22; g.fillRect(x, H - 40 - bh, bw, bh); x += bw + 8; }
+    g.globalAlpha = 1;
+    fit(g, ad.big, BIG, 190, W - 220, 70); glowText(ad.big, W / 2, H / 2 - 40, 60, H / 2 + 40);
+    g.fillStyle = ad.a; g.fillRect(260, H / 2 + 56, W - 520, 4);
+    g.fillStyle = '#f4eeff'; fit(g, ad.small, MONO, 58, W - 300, 26); g.fillText(ad.small, W / 2, H / 2 + 106);
+    return;
+  }
+  const cy = H / 2; adIcon(g, ad, 190, cy);                                  // the classic: pictogram on the left, brand and tag line
+  g.textAlign = 'left';
+  fit(g, ad.big, BIG, 132, 600, 56); glowText(ad.big, 372, cy - 42, cy - 110, cy + 20);
   g.fillStyle = ad.a; g.fillRect(372, cy + 36, 600, 4);
-  g.fillStyle = '#f4eeff'; size = 46; const mono = (s) => `${s}px "VT323", monospace`;
-  g.font = mono(size); while (g.measureText(ad.small).width > 600 && size > 24) { size -= 2; g.font = mono(size); }
-  g.fillText(ad.small, 372, cy + 84);
-});
-const gantryTexture = () => canvasTexture(1536, 240, (g) => {
-  [['COAST RD', 'EXIT 4'], ['NEO CITY', '12 KM'], ['CORE', '9 KM']].forEach(([name, sub], i) => {
+  g.fillStyle = '#f4eeff'; fit(g, ad.small, MONO, 46, 600, 24); g.fillText(ad.small, 372, cy + 84);
+  });
+  if (ad.art && typeof Image !== 'undefined') { const im = new Image(); im.onload = () => { art = im; tex.userData.paint(); }; im.src = signArt(ad.art); }
+  return tex;
+};
+const GANTRIES = [
+  [['COAST RD', 'EXIT 4'], ['NEO CITY', '12 KM'], ['CORE', '9 KM']],
+  [['HARBOR', 'EXIT 5'], ['NEO CITY', '7 KM'], ['AIRPORT', 'KEEP RIGHT']],
+  [['ARCADIA', 'EXIT 6'], ['DOWNTOWN', '3 KM'], ['STADIUM', 'EXIT 7']],
+];
+const gantryTexture = (rows) => canvasTexture(1536, 240, (g) => {
+  rows.forEach(([name, sub], i) => {
     const x = i * 512 + 26;
     g.fillStyle = '#062a33'; g.fillRect(x, 16, 460, 208);
     g.strokeStyle = '#7ff6ff'; g.lineWidth = 6; g.strokeRect(x + 9, 25, 442, 190);
     g.fillStyle = '#eafcff'; g.textBaseline = 'middle'; g.textAlign = 'left';
-    g.font = '700 70px "Chakra Petch", "Arial Narrow", sans-serif'; g.fillText(name, x + 34, 92);
+    fit(g, name, (z) => `700 ${z}px "Chakra Petch", "Arial Narrow", sans-serif`, 70, 330, 40); g.fillText(name, x + 34, 92);
     g.font = '56px "VT323", monospace'; g.fillStyle = '#7ff6ff'; g.fillText(sub, x + 36, 168);
     g.strokeStyle = '#eafcff'; g.lineWidth = 12; g.lineCap = 'round'; g.lineJoin = 'round';     // lane arrow
     g.beginPath(); g.moveTo(x + 392, 176); g.lineTo(x + 392, 70); g.moveTo(x + 360, 104); g.lineTo(x + 392, 66); g.lineTo(x + 424, 104); g.stroke();
   });
 });
-// roadside signs on two posts
+// roadside signs: a board on two posts, a big one, or a small plate on one post (a speed limit, a route shield, a warning diamond)
 const SIGNS = [
-  { bg: '#0b3d2e', fg: '#eafff4', line: '#7dffc0', big: 'NEO CITY', small: 'CORE DISTRICT  9 KM', arrow: 1 },
-  { bg: '#0c2a5a', fg: '#eaf2ff', line: '#8ab8ff', big: 'REST AREA', small: 'FUEL · DINER  2 KM', arrow: 0 },
-  { bg: '#3a2a05', fg: '#fff6da', line: '#ffd23f', big: 'SPEED CHECKED', small: 'BY AIRCRAFT', arrow: 0 },
+  { kind: 'board', bg: '#0b3d2e', fg: '#eafff4', line: '#7dffc0', big: 'NEO CITY', small: 'CORE DISTRICT  9 KM', arrow: 1 },
+  { kind: 'limit', big: '186', small: 'MINIMUM' },
+  { kind: 'board', bg: '#0c2a5a', fg: '#eaf2ff', line: '#8ab8ff', big: 'REST AREA', small: 'FUEL · DINER  2 KM', arrow: 0 },
+  { kind: 'diamond', glyph: 'curve' },
+  { kind: 'large', bg: '#0b3d2e', fg: '#eafff4', line: '#7dffc0', rows: [['HARBOR', '4'], ['ARCADIA', '11'], ['NEO CITY', '19']] },
+  { kind: 'shield', big: '86', small: 'COAST' },
+  { kind: 'board', bg: '#3a2a05', fg: '#fff6da', line: '#ffd23f', big: 'SPEED CHECKED', small: 'BY AIRCRAFT', arrow: 0 },
+  { kind: 'diamond', glyph: 'heli' },
+  { kind: 'services', bg: '#0c2a5a', fg: '#eaf2ff', line: '#8ab8ff' },
 ];
-const signTexture = (sg) => canvasTexture(640, 320, (g, W, H) => {
+const SG_FMT = { board: { cw: 640, ch: 320, w: 5.6, h: 2.8, posts: [-2.1, 2.1], y: 4.9 }, large: { cw: 800, ch: 560, w: 8.4, h: 5.9, posts: [-3.2, 3.2], y: 6.6 }, limit: { cw: 320, ch: 400, w: 2.5, h: 3.1, posts: [0], y: 4.3 },
+  diamond: { cw: 360, ch: 360, w: 3.3, h: 3.3, posts: [0], y: 4.4 }, shield: { cw: 320, ch: 360, w: 2.7, h: 3.0, posts: [0], y: 4.3 }, services: { cw: 720, ch: 280, w: 6.4, h: 2.5, posts: [-2.4, 2.4], y: 4.7 } };
+const signTexture = (sg) => { const F = SG_FMT[sg.kind]; return canvasTexture(F.cw, F.ch, (g, W, H) => {
+  const plain = (z) => `700 ${z}px "Chakra Petch", "Arial Narrow", sans-serif`;
+  g.textBaseline = 'middle'; g.lineCap = 'round'; g.lineJoin = 'round';
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  if (sg.kind === 'limit') {
+    rr(6, 6, W - 12, H - 12, 26); g.fillStyle = '#f2f0ff'; g.fill(); rr(22, 22, W - 44, H - 44, 14); g.strokeStyle = '#150a2a'; g.lineWidth = 8; g.stroke();
+    g.fillStyle = '#150a2a'; g.textAlign = 'center'; g.font = plain(46); g.fillText('SPEED', W / 2, 78); g.font = MONO(44); g.fillText(sg.small, W / 2, 128);
+    fit(g, sg.big, plain, 190, W - 70, 80); g.fillText(sg.big, W / 2, 262);
+    return;
+  }
+  if (sg.kind === 'diamond') {
+    const c = W / 2; g.save(); g.translate(c, c); g.rotate(Math.PI / 4); rr(-c * 0.68, -c * 0.68, c * 1.36, c * 1.36, 22); g.fillStyle = '#ffd23f'; g.fill(); rr(-c * 0.58, -c * 0.58, c * 1.16, c * 1.16, 14); g.strokeStyle = '#1a1205'; g.lineWidth = 8; g.stroke(); g.restore();
+    g.strokeStyle = '#1a1205'; g.fillStyle = '#1a1205'; g.lineWidth = 20;
+    if (sg.glyph === 'curve') { g.beginPath(); g.moveTo(c - 30, c + 78); g.bezierCurveTo(c - 30, c, c + 40, c + 10, c + 34, c - 60); g.stroke(); g.beginPath(); g.moveTo(c + 2, c - 46); g.lineTo(c + 36, c - 96); g.lineTo(c + 68, c - 44); g.closePath(); g.fill(); }
+    else { g.lineWidth = 12; g.beginPath(); g.moveTo(c - 84, c - 52); g.lineTo(c + 84, c - 52); g.moveTo(c, c - 52); g.lineTo(c, c - 30); g.stroke(); g.beginPath(); g.ellipse(c + 6, c + 4, 54, 34, 0, 0, Math.PI * 2); g.fill(); g.beginPath(); g.moveTo(c - 40, c); g.lineTo(c - 96, c - 12); g.stroke(); g.beginPath(); g.moveTo(c - 40, c + 58); g.lineTo(c + 56, c + 58); g.stroke(); }
+    return;
+  }
+  if (sg.kind === 'shield') {
+    g.beginPath(); g.moveTo(20, 30); g.lineTo(W - 20, 30); g.lineTo(W - 20, H * 0.55); g.quadraticCurveTo(W - 20, H - 40, W / 2, H - 10); g.quadraticCurveTo(20, H - 40, 20, H * 0.55); g.closePath();
+    g.fillStyle = '#0c2a5a'; g.fill(); g.strokeStyle = '#eaf2ff'; g.lineWidth = 10; g.stroke();
+    g.fillStyle = '#ff4f6a'; g.fillRect(30, 40, W - 60, 70); g.fillStyle = '#eaf2ff'; g.textAlign = 'center'; fit(g, sg.small, plain, 50, W - 80, 24); g.fillText(sg.small, W / 2, 78);
+    fit(g, sg.big, plain, 170, W - 80, 70); g.fillText(sg.big, W / 2, 214);
+    return;
+  }
   g.fillStyle = sg.bg; g.fillRect(0, 0, W, H);
   g.strokeStyle = sg.line; g.lineWidth = 8; g.strokeRect(14, 14, W - 28, H - 28);
-  g.fillStyle = sg.fg; g.textBaseline = 'middle'; g.textAlign = 'left';
-  let size = 104; const font = (z) => `700 ${z}px "Chakra Petch", "Arial Narrow", sans-serif`, room = sg.arrow ? 440 : 560;
-  g.font = font(size); while (g.measureText(sg.big).width > room && size > 40) { size -= 4; g.font = font(size); }
-  g.fillText(sg.big, 40, 122);
-  g.fillStyle = sg.line; size = 60; g.font = `${size}px "VT323", monospace`; while (g.measureText(sg.small).width > 560 && size > 24) { size -= 2; g.font = `${size}px "VT323", monospace`; }
-  g.fillText(sg.small, 42, 226);
-  if (sg.arrow) { g.strokeStyle = sg.fg; g.lineWidth = 16; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(552, 176); g.lineTo(552, 70); g.moveTo(512, 112); g.lineTo(552, 66); g.lineTo(592, 112); g.stroke(); }
-});
+  g.fillStyle = sg.fg; g.textAlign = 'left';
+  if (sg.kind === 'large') {                                                 // a distance board: three places and how far
+    sg.rows.forEach(([name, km], i) => { const y = 110 + i * 170;
+      g.fillStyle = sg.fg; fit(g, name, plain, 104, W - 260, 50); g.textAlign = 'left'; g.fillText(name, 48, y);
+      g.textAlign = 'right'; g.fillStyle = sg.line; g.font = MONO(120); g.fillText(km, W - 48, y + 4);
+      if (i < 2) { g.fillStyle = sg.line; g.globalAlpha = 0.45; g.fillRect(48, y + 84, W - 96, 3); g.globalAlpha = 1; } });
+    return;
+  }
+  if (sg.kind === 'services') {                                              // fuel, food, a bed: three pictograms
+    g.strokeStyle = sg.fg; g.lineWidth = 10; const cy = H / 2 - 16;
+    let x = 130; g.strokeRect(x - 40, cy - 60, 62, 120); g.strokeRect(x - 28, cy - 46, 38, 34); g.beginPath(); g.moveTo(x + 22, cy - 10); g.lineTo(x + 52, cy - 10); g.lineTo(x + 52, cy + 50); g.stroke();
+    x = 360; for (const o of [-34, -14, 6]) { g.beginPath(); g.moveTo(x + o, cy - 64); g.lineTo(x + o, cy - 14); g.stroke(); } g.beginPath(); g.moveTo(x - 14, cy - 14); g.lineTo(x - 14, cy + 64); g.moveTo(x + 44, cy + 64); g.lineTo(x + 44, cy - 64); g.quadraticCurveTo(x + 74, cy - 20, x + 44, cy + 4); g.stroke();
+    x = 590; g.beginPath(); g.moveTo(x - 70, cy - 50); g.lineTo(x - 70, cy + 56); g.moveTo(x - 70, cy + 20); g.lineTo(x + 70, cy + 20); g.lineTo(x + 70, cy + 56); g.moveTo(x - 30, cy + 20); g.lineTo(x - 30, cy - 14); g.lineTo(x + 70, cy - 14); g.lineTo(x + 70, cy + 20); g.stroke(); g.beginPath(); g.arc(x - 48, cy - 4, 13, 0, Math.PI * 2); g.fillStyle = sg.fg; g.fill();
+    g.fillStyle = sg.line; g.textAlign = 'center'; g.font = MONO(54); g.fillText('NEXT EXIT', W / 2, H - 50);
+    return;
+  }
+  const room = sg.arrow ? 440 : 560;
+  fit(g, sg.big, plain, 104, room, 40); g.fillText(sg.big, 40, 122);
+  g.fillStyle = sg.line; fit(g, sg.small, MONO, 60, 560, 24); g.fillText(sg.small, 42, 226);
+  if (sg.arrow) { g.strokeStyle = sg.fg; g.lineWidth = 16; g.beginPath(); g.moveTo(552, 176); g.lineTo(552, 70); g.moveTo(512, 112); g.lineTo(552, 66); g.lineTo(592, 112); g.stroke(); }
+}); };
 // a lit panel: canvas artwork, fogged and dissolved like the rest of the scene
-function makePanel(w, h, tex) {
+function makePanel(w, h, tex) {      // w × h: the size it is built at; the mesh's scale then makes it any other size
   const mat = new THREE.ShaderMaterial({
     uniforms: { ...ROAD_U, map: { value: tex }, uK: { value: 1 }, uFade: { value: 1 }, uT: { value: 0 }, uFog: { value: new THREE.Vector3() } },
     vertexShader: `varying vec2 vUv; varying vec3 vW; ${ROAD_GLSL} void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = bend(w.xyz); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
@@ -295,7 +415,7 @@ function makePanel(w, h, tex) {
   return m;
 }
 
-const RED = [2.2, 0.14, 0.22], TAIL = [1.5, 0.1, 0.16], AMBER = [2.2, 1.1, 0.1], CELL = [0.72, 1.0, 0.2], NITRO = [0.35, 0.85, 1.0], LAMP = [1.0, 0.95, 0.8];
+const RED = [2.2, 0.14, 0.22], TAIL = [1.5, 0.1, 0.16], AMBER = [2.2, 1.1, 0.1], CELL = [0.72, 1.0, 0.2], HEAL = [0.5, 1.0, 0.12], NITRO = [0.35, 0.85, 1.0], LAMP = [1.0, 0.95, 0.8];
 const DARK = [0.2, 0.2, 0.3];
 const GRAP = [1.0, 0.8, 0.1], NET = [0.9, 1.0, 0.2], CUT = [1.0, 0.14, 0.16];
 const BB_SPAN = 4800, BB = [{ z0: 700, side: 1 }, { z0: 2300, side: -1 }, { z0: 3900, side: 1 }];      // a billboard every 1600 units
@@ -305,11 +425,18 @@ const POST_S = 30;                                                              
 const mod = (a, n) => ((a % n) + n) % n, V1 = new THREE.Vector3();
 // each body: where its tail lamps are (tz behind its middle, ty up, tx = 0: one bar across; else a lamp each side), how much road
 // it lights and in what colour, and the paints it comes in (the fixed-colour ones take none)
+// the newer everyday cars wear quiet paint: they are traffic, not something to look at
+const MUTED = [[0.42, 0.46, 0.56], [0.5, 0.36, 0.34], [0.3, 0.42, 0.44], [0.6, 0.56, 0.48], [0.2, 0.22, 0.3]];
+const CARS = ['monolith', 'nomad', 'comet', 'tourer', 'monolith', 'nomad', 'drifter'];      // what a plain car can be (the two old studies stay the most common)
 const BODY = {
   monolith: { tz: 2.52, ty: 0.8, tx: 0, w: 1.35, glow: [0.6, 0.8, 1.0], paint: [[0.62, 0.64, 0.7], [0.3, 0.36, 0.5], [0.68, 0.6, 0.48], [0.17, 0.18, 0.23]] },
   nomad: { tz: 2.47, ty: 1.02, tx: 0.82, w: 1.4, glow: [0.7, 0.9, 0.8], paint: [[0.2, 0.4, 0.32], [0.5, 0.44, 0.3], [0.28, 0.32, 0.42], [0.45, 0.2, 0.16]] },
   firefly: { tz: 1.98, ty: 0.98, tx: 0.36, w: 1.3, glow: [1.0, 0.72, 0.1] },
   warden: { tz: 2.52, ty: 0.93, tx: 0.68, w: 1.4, glow: [0.3, 0.5, 1.0] },
+  bastion: { tz: 2.92, ty: 1.36, tx: 0.84, w: 1.45, glow: [0.3, 0.5, 1.0] },
+  comet: { tz: 2.32, ty: 0.84, tx: 0.66, w: 1.3, glow: [0.6, 0.8, 1.0], paint: MUTED },
+  tourer: { tz: 2.52, ty: 0.86, tx: 0.86, w: 1.35, glow: [0.6, 0.8, 1.0], paint: MUTED },
+  drifter: { tz: 2.52, ty: 0.74, tx: 0.5, w: 1.35, glow: [0.6, 0.8, 1.0], paint: MUTED },
   relay: { tz: 2.72, ty: 1.4, tx: 0.55, w: 1.45, glow: [0.25, 0.9, 1.0] },
   mule: { tz: 2.82, ty: 1.1, tx: 0.95, w: 1.45, glow: [1.0, 0.6, 0.1] },
   leviathan: { tz: 6.1, ty: 1.48, tx: 0.86, w: 1.75, glow: [0.25, 0.9, 1.0] },
@@ -329,10 +456,11 @@ export class GameView {
     this.group = new THREE.Group(); this.group.add(this.skyline, this.solids, this.veh.group, this.heli.group, this.tape.group, this.glows);
     this.nb = 0; this.ng = 0;
     this.ads = ADS.map(adTexture);
-    this.boards = BB.map(() => { const m = makePanel(21.3, 9, this.ads[0]); this.group.add(m); return m; });
-    const gt = gantryTexture();
-    this.signs = GA.map(() => { const m = makePanel(15.4, 2.4, gt); this.group.add(m); return m; });
-    this.roadSigns = SG.map((sg) => { const m = makePanel(5.6, 2.8, signTexture(SIGNS[sg.k])); this.group.add(m); return m; });
+    this.boards = BB.map(() => { const m = makePanel(1, 1, this.ads[0]); this.group.add(m); return m; });
+    this.gantries = GANTRIES.map(gantryTexture);
+    this.signs = GA.map(() => { const m = makePanel(15.4, 2.4, this.gantries[0]); this.group.add(m); return m; });
+    this.signTex = SIGNS.map(signTexture);
+    this.roadSigns = SG.map(() => { const m = makePanel(1, 1, this.signTex[0]); this.group.add(m); return m; });
   }
   box(x, y, z, sx, sy, sz, c, kind = 0, fade = 1, k = 1, ribs = 0, yaw = 0) {
     const i = this.nb; if (i >= MAXB) return; this.nb++;
@@ -423,13 +551,14 @@ export class GameView {
     }
   }
   // a police cruiser (the WARDEN) with its light bar flashing (dis: how far it has dissolved into light)
-  cruiser(x, z, yaw, fade, T, phase = 0, roll = 0, pitch = 0, brake = 0, y = 0, dis = 0) {
-    const on = Math.floor(T * 5 + phase) % 2 === 0, cs = Math.cos(yaw), sn = Math.sin(yaw);
-    this.veh.add('warden', x, y, z, yaw, 1, WHITE, fade, 0.7, on ? 1 : 0.06, on ? 0.06 : 1, brake, roll, pitch, dis);
+  cruiser(x, z, yaw, fade, T, phase = 0, roll = 0, pitch = 0, brake = 0, y = 0, dis = 0, style = 'warden') {      // style 'bastion': the armoured truck (the interceptor), whose lights are red and amber
+    const arm = style === 'bastion', on = Math.floor(T * 5 + phase) % 2 === 0, cs = Math.cos(yaw), sn = Math.sin(yaw), sc = arm ? 1.12 : 1, lh = arm ? 2.74 : 1.72, lx = arm ? 0.63 : 0.5, lz = arm ? -0.9 : -0.3;
+    const cR = [1, 0.1, 0.2], cB = arm ? [1, 0.5, 0.05] : [0.15, 0.4, 1];
+    this.veh.add(style, x, y, z, yaw, sc, WHITE, fade, 0.7, on ? 1 : 0.06, on ? 0.06 : 1, brake, roll, pitch, dis);
     fade *= 1 - dis;
-    this.sprite(x - 0.5 * cs - 0.3 * sn, y + 1.72, z + 0.5 * sn - 0.3 * cs, 1.25, [1, 0.1, 0.2], (on ? 1.1 : 0.08) * fade); this.sprite(x + 0.5 * cs - 0.3 * sn, y + 1.72, z - 0.5 * sn - 0.3 * cs, 1.25, [0.15, 0.4, 1], (on ? 0.08 : 1.1) * fade);
-    this.glow(x, 0.04, z, 3.2, 0, 0, 0, 0, 4.2, on ? [1, 0.1, 0.2] : [0.15, 0.4, 1], 2, 0.4 * fade);
-    if (brake) this.sprite(x + sn * 2.6, 0.93, z + cs * 2.6, 1.5, RED, 0.75 * fade);
+    this.sprite(x - lx * cs + lz * sn, y + lh, z + lx * sn + lz * cs, 1.25, cR, (on ? 1.1 : 0.08) * fade); this.sprite(x + lx * cs + lz * sn, y + lh, z - lx * sn + lz * cs, 1.25, cB, (on ? 0.08 : 1.1) * fade);
+    this.glow(x, 0.04, z, 3.2, 0, 0, 0, 0, arm ? 5 : 4.2, on ? cR : cB, 2, 0.4 * fade);
+    if (brake) this.sprite(x + sn * (arm ? 3.3 : 2.6), arm ? 1.96 : 0.93, z + cs * (arm ? 3.3 : 2.6), 1.5, RED, 0.75 * fade);
   }
 
   update(s) {
@@ -454,6 +583,7 @@ export class GameView {
       this.box(0, 9.25, z, gx * 2 + 0.5, 0.5, 0.5, DARK, 3, f); this.box(0, 6.75, z, gx * 2, 0.16, 0.16, DARK, 3, f);
       for (let k = -4; k <= 4; k++) this.box(k * gx / 4.5, 8.0, z, 0.1, 2.4, 0.1, DARK, 3, f);
       const u = m.material.uniforms;
+      u.map.value = this.gantries[mod(i + Math.floor((pos + GA_SPAN - z0) / GA_SPAN) * 2, GANTRIES.length)];
       m.position.set(0, 8.0, z + 0.36); u.uK.value = 1.2; u.uFade.value = f; u.uT.value = T; u.uFog.value.set(...P.fog);
       for (const sx of [-1, 1]) this.sprite(sx * gx, 9.75, z, 0.9, [1, 0.2, 0.25], (0.6 + 0.4 * Math.sin(T * 3 + i)) * f);
       for (const l of [-1, 0, 1]) this.box(l * L, 6.6, z + 0.2, 0.9, 0.09, 0.2, [0.2, 1, 0.5], 1, f, 1.4);     // green lane lamps
@@ -467,31 +597,35 @@ export class GameView {
         this.box(side * (R + 0.35), 0.45, z, 0.1, 0.9, 0.1, DARK, 3, f); this.sprite(side * (R + 0.35), 0.84, z, 0.3, side < 0 ? [1, 0.72, 0.2] : [1, 1, 1], 0.9 * f);
       }
     }
-    // ── scenery: roadside signs on two posts ──
+    // ── scenery: roadside signs. Where they stand never changes; which sign stands there does, lap by lap ──
     SG.forEach((sg, i) => {
       const d = mod(sg.z0 - pos, SG_SPAN), z = 30 - d, m = this.roadSigns[i], f = Math.min(1, (1200 - d) / 250) * sc;
       m.visible = f > 0.01;
       if (!m.visible) return;
-      const x = sg.side * (ROAD.trail + 3.4), u = m.material.uniforms;
-      for (const o of [-2.1, 2.1]) this.box(x + o, 2.3, z, 0.18, 4.6, 0.18, DARK, 3, f);
-      m.position.set(x, 4.9, z + 0.14); m.rotation.set(0, sg.side * -0.22, 0); u.uK.value = 1.1; u.uFade.value = f; u.uT.value = T; u.uFog.value.set(...P.fog);
+      const cyc = Math.floor((pos + SG_SPAN - sg.z0) / SG_SPAN), k = mod(cyc * SG.length + i, SIGNS.length), F = SG_FMT[SIGNS[k].kind];
+      const x = sg.side * (ROAD.trail + 0.6 + F.w / 2), u = m.material.uniforms;
+      u.map.value = this.signTex[k]; m.scale.set(F.w, F.h, 1);
+      for (const o of F.posts) this.box(x + o, (F.y - F.h * 0.3) / 2, z, 0.18, F.y - F.h * 0.3, 0.18, DARK, 3, f);
+      m.position.set(x, F.y, z + 0.14); m.rotation.set(0, sg.side * -0.22, 0); u.uK.value = 1.1; u.uFade.value = f; u.uT.value = T; u.uFog.value.set(...P.fog);
     });
 
-    // ── scenery: a big billboard now and then ──
+    // ── scenery: a big billboard now and then (as often as ever; the board itself comes in four formats) ──
     BB.forEach((b, i) => {
       const d = mod(b.z0 - pos, BB_SPAN), z = 40 - d, m = this.boards[i], f = Math.min(1, (1700 - d) / 300) * sc;
       m.visible = f > 0.01;
       if (!m.visible) return;
-      const cyc = Math.floor((pos + BB_SPAN - b.z0) / BB_SPAN), u = m.material.uniforms;
-      u.map.value = this.ads[mod(i * 2 + cyc * 3, ADS.length)];
-      const x = b.side * 27, y = 22, yaw = b.side * -0.42, cs = Math.cos(yaw), sn = Math.sin(yaw);
-      m.position.set(x, y, z); m.rotation.set(0, yaw, 0); u.uK.value = 1.3; u.uFade.value = f; u.uT.value = T; u.uFog.value.set(...P.fog);
-      for (const o of [-6.5, 6.5]) this.box(x + o * cs, (y - 4.5) / 2, z - o * sn - 0.7, 0.9, y - 4.5, 0.9, DARK, 3, f);
-      for (const o of [-9.6, -4.8, 0, 4.8, 9.6]) {                                    // frame, catwalk and lamps
-        this.box(x + o * cs, y - 5.0, z - o * sn + 0.5, 0.35, 0.3, 1.4, DARK, 3, f);
-        this.sprite(x + o * cs, y - 4.7, z - o * sn + 1.1, 0.8, [1, 0.95, 0.8], 1.2 * f);
+      const cyc = Math.floor((pos + BB_SPAN - b.z0) / BB_SPAN), u = m.material.uniforms, k = mod(cyc * BB.length + i, ADS.length), F = BB_FMT[ADS[k].fmt];
+      u.map.value = this.ads[k]; m.scale.set(F.w, F.h, 1);
+      const x = b.side * (27 + (F.w - 21.3) * 0.3), y = F.y, yaw = b.side * -0.42, cs = Math.cos(yaw), sn = Math.sin(yaw), base = y - F.h / 2;
+      m.position.set(x, y, z); m.rotation.set(0, yaw, 0); u.uK.value = 0.9; u.uFade.value = f; u.uT.value = T; u.uFog.value.set(...P.fog);
+      for (const o of F.posts) this.box(x + o * cs, base / 2, z - o * sn - 0.7, F.posts.length > 1 ? 0.9 : 1.2, base, F.posts.length > 1 ? 0.9 : 1.2, DARK, 3, f);
+      const nl = Math.max(2, Math.round(F.w / 4.6)), span = F.w * 0.45;
+      for (let q = 0; q < nl; q++) {                                                  // catwalk and lamps along the foot of the board
+        const o = nl > 1 ? -span + 2 * span * q / (nl - 1) : 0;
+        this.box(x + o * cs, base - 0.5, z - o * sn + 0.5, 0.35, 0.3, 1.4, DARK, 3, f);
+        this.sprite(x + o * cs, base - 0.2, z - o * sn + 1.1, 0.8, [1, 0.95, 0.8], 1.2 * f);
       }
-      this.sprite(x, y + 5.4, z, 0.9, [1, 0.15, 0.2], (0.5 + 0.5 * Math.sin(T * 2.4 + i * 2)) * 1.6 * f);
+      this.sprite(x, y + F.h / 2 + 0.9, z, 0.9, [1, 0.15, 0.2], (0.5 + 0.5 * Math.sin(T * 2.4 + i * 2)) * 1.6 * f);
     });
 
     // ── the opening's cast (js/cinema.js) ──
@@ -515,7 +649,7 @@ export class GameView {
           // which of the studies it is: a car is a MONOLITH or a NOMAD; a van a RELAY or a MULE; a long one a LEVIATHAN or,
           // one in three, an ORBIT; a taxi is always a FIREFLY
           const taxi = v.type === T_TAXI, long = v.type === T_TRUCK;
-          const style = taxi ? 'firefly' : v.type === T_VAN ? (id % 2 ? 'mule' : 'relay') : long ? (id % 3 === 0 ? 'orbit' : 'leviathan') : (id % 2 ? 'nomad' : 'monolith'), B = BODY[style];
+          const style = taxi ? 'firefly' : v.type === T_VAN ? (id % 2 ? 'mule' : 'relay') : long ? (id % 3 === 0 ? 'orbit' : 'leviathan') : CARS[id % CARS.length], B = BODY[style];
           const col = B.paint ? B.paint[(id >> 2) % B.paint.length] : WHITE, y8 = long ? 0 : yaw;
           this.veh.add(style, x, 0, z, y8, 1, col, f, 1, taxi ? 1 : 0, taxi ? 1 : 0, 0, long ? 0 : v.roll, long ? 0 : v.pitch);
           for (const sx of B.tx ? [-1, 1] : [0]) { const [tx, tz] = long ? [x + sx * B.tx, z + B.tz] : at(sx * B.tx, B.tz); this.sprite(tx, B.ty, tz, far * (B.tx ? 0.8 : 1) * (long ? 1.2 : 1), TAIL, (B.tx ? 0.26 : 0.3) * f); }
@@ -639,14 +773,14 @@ export class GameView {
           const x0 = x - sx(u), dz0 = ic.dz - sz(u), pose = (t) => [x0 + sx(t), hopAt(t, 5.2), cz - (dz0 + sz(t)), d * (0.5 + 9.5 * t - 2.6 * t * t)];
           const dis = smooth((u - THROW_IC.t0) / THROW_IC.dur), [bx, by, bz, yaw] = pose(u);
           if (dis < 1) {
-            this.cruiser(bx, bz, yaw, f, T * 3, 0.5, -d * Math.min(0.5, 2.2 * u) * Math.exp(-u * 1.2), 0.1 * Math.sin(u * 14), 1, by, dis);
+            this.cruiser(bx, bz, yaw, f, T * 3, 0.5, -d * Math.min(0.5, 2.2 * u) * Math.exp(-u * 1.2), 0.1 * Math.sin(u * 14), 1, by, dis, 'bastion');
             this.flingSparks(bx, by + 0.4, bz, u, d, 20.9, f * (1 - dis));
             this.glow(bx, 0.05, bz, 3.4, 0, 0, 0, 0, 4.4, [0.2, 0.8, 1.0], 2, 0.9 * Math.exp(-u / 0.25) * f);
           }
           this.lightPoints(pose, u, THROW_IC.t0, THROW_IC.dur, 517.3, [1, 0.15, 0.2], [0.2, 0.4, 1], 1.05, 2.4, T, 56);
         } else {
           const yaw = -Math.atan2(ic.vx, Math.max(40, Math.abs(s.road.vel))) * 1.3;
-          this.cruiser(x, z, yaw, f, T * 1.8, 0.5, Math.max(-0.12, Math.min(0.12, ic.ax * 0.004)), 0, ic.leaving);
+          this.cruiser(x, z, yaw, f, T * 1.8, 0.5, Math.max(-0.12, Math.min(0.12, ic.ax * 0.004)), 0, ic.leaving, 0, 0, 'bastion');
           for (const sx of [-0.7, 0.7]) this.sprite(x + sx, 0.72, z - 2.62, 1.0, LAMP, 0.9 * f);
           this.glow(x, 0.04, z - 8, 1.6, 0, 0, 0, 0, 6, LAMP, 2, 0.35 * f);
         }
@@ -682,6 +816,17 @@ export class GameView {
           for (let k = 0; k < 10; k++) { const h1 = hash1(b.seed + k * 3.1), h2 = hash1(b.seed + k * 7.7 + 1); this.glow(b.x + (h1 - 0.5) * 4.2, 0.5 + (1.5 + 3.5 * h2) * a, cz - 1 + (h2 - 0.5) * 3, 0.42, 0, 0, 0, 0.42, 0, TAPE, 14, 2.2 * Math.max(0, 1 - a / 0.9), k * 0.37); }
           continue;
         }
+        if (b.kind === 'heal') {                                             // a nitro burst that gives the life back: plus signs in the energy's green rise off the car
+          for (let k = 0; k < 7; k++) {
+            const h1 = hash1(b.seed + k * 3.1), h2 = hash1(b.seed + k * 7.7 + 1), t = a - k * 0.09; if (t < 0) continue;
+            const life = 1.05, u = t / life; if (u > 1) continue;
+            const sz = (0.5 + 0.35 * h2) * Math.min(1, t / 0.08) * (1 - 0.3 * u), px = b.x + (h1 - 0.5) * 2.8, py = 0.9 + 1.7 * (1 - Math.exp(-t / 0.45)) + h2 * 0.5, pz = cz + 0.6 + (h2 - 0.5) * 1.6, al = 1 - smooth((u - 0.6) / 0.4);
+            this.box(px, py, pz, sz, sz * 0.3, 0.06, HEAL, 1, al, 1.25); this.box(px, py, pz, sz * 0.3, sz, 0.06, HEAL, 1, al, 1.25);
+            this.sprite(px, py, pz, sz * 2.0, HEAL, 0.22 * al);
+          }
+          this.glow(b.x, 0.05, cz, 1.2 + 7 * a, 0, 0, 0, 0, 1.2 + 7 * a, HEAL, 11, 1.0 * Math.exp(-a / 0.25), 0, 0.14);
+          continue;
+        }
         if (b.kind === 'scrape') { sparks(b.x, 0.55, cz + 0.3, a, 26, b.seed, 5, 34, 0.45); this.sprite(b.x, 0.6, cz, 1.4, SPARK, Math.max(0, 1.6 - a * 6)); continue; }   // along the side we rubbed
         if (b.kind === 'sparks') { sparks(b.x, 0.5, cz + b.dz, a, 22, b.seed, 7, 26, 0.5); continue; }
         if (b.kind === 'slam') {                                             // a police car knocked off us: white heat where the two met, sparks, a ring over the road
@@ -698,7 +843,7 @@ export class GameView {
           const d = b.dir, long = b.type === T_TRUCK, k = long ? 0.45 : 1, id = b.id | 0;
           const pose = (t) => [b.x + d * (long ? 8 : 14) * (1 - Math.exp(-t / 0.5)), long ? 0 : hopAt(t), cz - (b.dz0 + 30 * t - 32 * t * t), d * (0.35 + 10 * t - 3 * t * t) * k];
           const dis = smooth((a - THROW.t0) / THROW.dur), [fx, hop, fz, yaw] = pose(a), roll = long ? 0 : -d * Math.min(0.5, 2.5 * a) * Math.exp(-a * 1.2);
-          const taxi = b.type === T_TAXI, style = b.type >= T_BLOCK ? 'warden' : taxi ? 'firefly' : b.type === T_VAN ? (id % 2 ? 'mule' : 'relay') : long ? (id % 3 === 0 ? 'orbit' : 'leviathan') : (id % 2 ? 'nomad' : 'monolith'), B = BODY[style];
+          const taxi = b.type === T_TAXI, style = b.type >= T_BLOCK ? 'warden' : taxi ? 'firefly' : b.type === T_VAN ? (id % 2 ? 'mule' : 'relay') : long ? (id % 3 === 0 ? 'orbit' : 'leviathan') : CARS[id % CARS.length], B = BODY[style];
           if (dis < 1) {
             if (b.type >= T_BLOCK) this.cruiser(fx, fz, yaw, 1, T * 3, id, roll, 0.1 * Math.sin(a * 14), 1, hop, dis);
             else this.veh.add(style, fx, hop, fz, yaw, 1, B.paint ? B.paint[(id >> 2) % B.paint.length] : WHITE, 1, 1 - dis, taxi ? 1 - dis : 0, taxi ? 1 - dis : 0, 1 - dis, roll, 0.1 * Math.sin(a * 14), dis);

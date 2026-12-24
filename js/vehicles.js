@@ -42,7 +42,7 @@ const M = {
   white: [0, [0.82, 0.84, 0.9]], navy: [0, [0.04, 0.045, 0.078]], yellow: [0, [0.98, 0.69, 0.05]], beige: [0, [0.72, 0.68, 0.6]], beige2: [0, [0.58, 0.55, 0.49]],
   dark: [0, [0.11, 0.116, 0.15]], grey: [0, [0.15, 0.16, 0.2]], grey2: [0, [0.22, 0.23, 0.285]], steel: [0, [0.3, 0.31, 0.37]], frame: [0, [0.86, 0.36, 0.07]],
   cyan: [8, [0.25, 0.95, 1.0]], amber: [8, [1.0, 0.42, 0.03]], violet: [8, [0.6, 0.35, 1.0]], ice: [8, [0.8, 0.92, 1.0]],
-  red: [4, [1.0, 0.08, 0.14]], blue: [5, [0.04, 0.18, 1.0]], signLamp: [4, [1.0, 0.66, 0.08]],
+  red: [4, [1.0, 0.08, 0.14]], blue: [5, [0.04, 0.18, 1.0]], amberBar: [5, [1.0, 0.45, 0.02]], signLamp: [4, [1.0, 0.66, 0.08]],
   inkOnWhite: [11, [0.82, 0.84, 0.9]], signInk: [12, [1.0, 0.66, 0.08]], inkOnTrim: [13, [0.02, 0.022, 0.03]], hazard: [14, [0.95, 0.7, 0.05]],
 };
 const POLICE = [0.04, 0.53, 0.96, 0.97], TAXI = [0.2, 0.03, 0.8, 0.47], ZERO = [0, 0], SEAM = 0.008;
@@ -230,6 +230,19 @@ const STYLES = {
       for (const s of [3.4, 3.49]) box(sx * 1.015, 0.72, s, 0.012, 0.22, 0.03, 'ice');                 // the slits behind the front wheel
       cbox(sx * 1.0, 1.07, 3.46, 0.17, 0.07, 0.11, 'body', 0.02); for (const s of [1.98, 2.78]) box(sx * 1.014, 0.86, s, 0.012, 0.022, 0.15, 'trim');
     });
+    // the detail pass (the shape stays as it is; these are the small things a car has)
+    cbox(0, 0.41, -0.07, 1.94, 0.09, 0.12, 'chrome', 0.03); box(0, 0.53, -0.04, 0.46, 0.11, 0.01, 'white');       // rear bumper blade, number plate
+    cbox(0, 0.4, L + 0.05, 1.9, 0.09, 0.12, 'chrome', 0.03); box(0, 0.4, L + 0.115, 0.44, 0.1, 0.01, 'white');     // front bumper blade, number plate
+    cbox(0, 0.905, -0.012, 0.16, 0.035, 0.012, 'chrome', 0.005); cbox(0, 0.965, 4.82, 0.03, 0.05, 0.09, 'chrome', 0.01);   // boot badge, bonnet ornament
+    cbox(0, 1.478, 2.25, 0.78, 0.024, 0.64, 'trim', 0.008); box(0, 1.488, 2.25, 0.68, 0.012, 0.54, 'glass');               // sunroof
+    for (const x of [-0.66, -0.52]) cbox(x, 0.3, -0.05, 0.085, 0.065, 0.16, 'chrome', 0.02);                       // twin exhaust
+    b.tube([[0.82, 1.0, 0.45], [0.84, 1.62, 0.2]], 0.009, 'chrome', 5);                                           // aerial on the rear wing
+    both((sx) => {
+      cbox(sx * 0.52, 0.44, -0.11, 0.07, 0.17, 0.06, 'clad', 0.02); cbox(sx * 0.52, 0.43, L + 0.1, 0.07, 0.17, 0.06, 'clad', 0.02);   // over-riders
+      box(sx * 0.845, 0.8, -0.026, 0.09, 0.036, 0.012, 'amber'); box(sx * 0.7, 0.4, L + 0.115, 0.16, 0.05, 0.01, 'amber');             // indicators in the tail bar, fog lamps
+      box(sx * 1.012, 0.6, 2.5, 0.014, 0.045, 2.02, 'trim'); box(sx * 1.02, 0.6, 2.5, 0.008, 0.013, 2.02, 'chrome');                    // rubbing strip along the doors
+      box(sx * 1.012, 0.74, 0.34, 0.012, 0.05, 0.14, 'red'); box(sx * 1.012, 0.74, 4.7, 0.012, 0.05, 0.14, 'amber');                    // side markers
+    });
     wheel(WH[0], 0.84, r, 0.3, 'disc'); wheel(WH[1], 0.84, r, 0.3, 'disc');
     return b.done();
   },
@@ -330,7 +343,158 @@ const STYLES = {
     cbox(0, 0.935, -0.006, 1.92, 0.3, 0.03, 'trim', 0.012); plateS(-0.38, 0.38, 0.86, 1.02, -0.034, 1, 'inkOnTrim', POLICE);
     cbox(0, 0.56, -0.03, 2.0, 0.22, 0.16, 'clad', 0.04); cbox(0, 0.5, -0.1, 1.0, 0.14, 0.06, 'grey', 0.02);
     cbox(0, 0.74, L + 0.2, 1.3, 0.12, 0.1, 'clad', 0.025); cbox(0, 0.5, L + 0.06, 1.7, 0.2, 0.18, 'clad', 0.04);
+    // the detail pass: what a patrol car carries
+    for (let k = 0; k < 4; k++) { const q = 0.98 + k * 0.135; box(0, 1.08 + 0.46 * (q - 0.9) / 0.6 + 0.035, q, 1.46 - k * 0.05, 0.02, 0.1, 'trim', 0, 0.65); }     // louvres over the rear window
+    cbox(0, 1.562, 1.76, 0.92, 0.024, 0.3, 'white', 0.008); box(0, 1.572, 1.76, 0.5, 0.012, 0.06, 'navy');                                                      // the roof marking for the helicopter
+    cbox(-0.62, 1.63, 2.82, 0.16, 0.14, 0.2, 'trim', 0.03); box(-0.62, 1.63, 2.925, 0.11, 0.09, 0.012, 'head');                                         // spotlight on the roof
+    box(0, 1.67, 2.33, 0.3, 0.06, 0.012, 'grey2');                                                                                                      // siren grille
+    box(0, 0.5, -0.134, 0.4, 0.1, 0.01, 'white'); cbox(0, 0.33, -0.1, 0.1, 0.07, 0.1, 'frame', 0.02);                                                    // number plate, tow hook
+    b.tube([[-0.42, 0.84, L + 0.26], [0.42, 0.84, L + 0.26]], 0.032, 'grey', 6); b.tube([[-0.42, 0.58, L + 0.27], [0.42, 0.58, L + 0.27]], 0.032, 'grey', 6);   // the push bar's rails
+    both((sx) => {
+      b.tube([[sx * 0.74, 1.1, 0.5], [sx * 0.78, 1.95, 0.22]], 0.01, 'trim', 5);                                           // whip aerials
+      box(sx * 0.745, 1.69, 2.2, 0.012, 0.1, 0.22, 'ice');                                                                // alley lamps on the ends of the light bar
+      cbox(sx * 0.72, 0.36, -0.07, 0.13, 0.085, 0.18, 'chrome', 0.02);                                                    // exhausts
+      box(sx * 0.9, 0.56, -0.114, 0.14, 0.05, 0.01, 'amber');                                                             // reflectors on the bumper
+      cbox(sx * 1.1, 0.4, 2.48, 0.12, 0.06, 1.5, 'grey', 0.02); for (const q of [1.9, 2.48, 3.06]) box(sx * 1.1, 0.435, q, 0.1, 0.012, 0.3, 'trim');   // running boards, with tread strips
+      cbox(sx * 0.42, 0.94, L + 0.2, 0.11, 0.07, 0.11, 'ice', 0.02);                                                      // lamps on the push bar's posts
+      box(sx * 1.072, 0.95, 0.42, 0.014, 0.05, 0.16, 'red');                                                              // side markers
+    });
     wheel(WH[0], 0.88, r, 0.34, 'block'); wheel(WH[1], 0.88, r, 0.34, 'block');
+    return b.done();
+  },
+  // 11 BASTION — the armoured police truck (the interceptor): nothing like the cruiser — a tall gunmetal box on three axles,
+  // slit windows behind bars, an orange band down the flanks, a ram across the nose, red and amber lights. Built to hit you side-on
+  bastion() {
+    const L = 5.8, b = builder(L), { loft, cbox, box, both, wheel, flare, plateS, plateX, tube } = b, WH = [0.95, 2.3, 4.72], r = 0.54;
+    const A = WH.map((c) => hexArch(c, 0.66, 0.4, 1.14));
+    const SL = [[0, 0.5], [0.2, 0.4], [5.6, 0.4], [L, 0.5]], YB = [[0, 0], ...A[0], ...A[1], ...A[2], [L, 0]];
+    const YS = [[0, 1.6], [0.14, 1.7], [4.6, 1.7], [4.74, 1.62], [5.7, 1.58], [L, 1.48]], WM = [[0, 1.0], [0.2, 1.08], [4.2, 1.08], [5.6, 1.06], [L, 1.0]];
+    loft({ at: ks(YB, SL, YS, WM), rear: 'grey2', front: 'grey2', seams: [[1.14, 2, 3], [2.18, 2, 3], [3.22, 2, 3], [4.6, 2, 3], [4.74, 5], [0.5, 2, 4]],
+      mat: (s, j) => (j < 2 ? 'clad' : j === 5 ? 'grey' : 'grey2'),
+      ring: (s) => cutRing(slabRing(pl(SL, s), pl(YS, s), pl(WM, s), 0.66, 0.92, 0.06), pl(YB, s)) });
+    both((sx) => A.forEach((a, i) => flare(sx, 1.08, a, [WH[i], 0.4], 0.17, 0.09, 'dark')));
+    const RF = [[0.16, 0], [0.34, 1], [4.2, 1], [4.6, 0]];
+    loft({ at: [...ks(RF), 3.5, 4.0], open: true,
+      mat: (s, j) => (j === 1 ? 'grey' : j === 0 ? (within(s, 3.5, 4.0) ? 'glass' : 'grey2') : s > 4.2 ? 'glass' : 'grey'),
+      ring: (s) => cabRing(pl(YS, s) - 0.004, pl(RF, s), 2.3, 0.1, 1.0, 0.92, 0.08) });
+    for (const c of WH) box(0, 0.62, c, 1.3, 0.76, 1.2, 'under');
+    // the light bar: red and amber, not the cruiser's red and blue
+    cbox(0, 2.345, 3.7, 1.7, 0.05, 0.3, 'trim', 0.015); cbox(-0.56, 2.44, 3.7, 0.56, 0.14, 0.34, 'red', 0.04); cbox(0.56, 2.44, 3.7, 0.56, 0.14, 0.34, 'amberBar', 0.04); cbox(0, 2.42, 3.7, 0.44, 0.1, 0.24, 'trim', 0.02);
+    cbox(0, 2.33, 1.75, 1.62, 0.07, 3.0, 'dark', 0.025); cbox(0, 2.42, 1.3, 1.0, 0.12, 1.0, 'grey', 0.03); cbox(0, 2.52, 1.3, 0.6, 0.08, 0.6, 'dark', 0.02); cbox(0, 2.58, 1.3, 0.3, 0.05, 0.3, 'trim', 0.015);   // the turret hatch
+    for (const q of [0.4, 3.0]) cbox(0, 2.39, q, 1.5, 0.04, 0.08, 'dark', 0.012);                                         // roof ribs
+    for (const x of [-0.6, -0.3, 0, 0.3, 0.6]) box(x, 2.0, 4.41, 0.045, 0.045, 0.76, 'dark', 0, -0.98);                   // bars over the windscreen
+    cbox(0, 1.71, 4.62, 1.9, 0.07, 0.1, 'dark', 0.015); cbox(0, 2.32, 4.2, 1.7, 0.05, 0.08, 'dark', 0.015);
+    // the ram: a blade across the nose on two arms, hazard stripes along it
+    cbox(0, 0.78, L + 0.34, 2.56, 0.84, 0.22, 'dark', 0.04); plateS(-1.22, 1.22, 0.42, 0.64, L + 0.452, -1, 'hazard', [0, 0, 8, 1]);
+    cbox(0, 1.22, L + 0.34, 2.56, 0.08, 0.26, 'clad', 0.02); cbox(0, 1.66, 5.22, 1.5, 0.1, 0.9, 'grey', 0.03); for (const x of [-0.36, 0, 0.36]) box(x, 1.72, 5.2, 0.2, 0.02, 0.5, 'trim');   // the bonnet's raised armour, its vents
+    cbox(0, 1.1, L + 0.03, 1.56, 0.9, 0.1, 'dark', 0.03);                                                                // the grille's armoured frame cbox(0, 0.46, L + 0.06, 1.8, 0.2, 0.2, 'clad', 0.04);
+    for (const y of [0.76, 0.87, 0.98, 1.09, 1.2, 1.31, 1.42]) box(0, y, L + 0.084, 1.3, 0.05, 0.02, 'trim');                                // grille slats
+    // tail: two plain doors, a hazard band and a step
+    cbox(0, 1.15, -0.02, 1.9, 0.8, 0.08, 'grey', 0.03); box(0, 1.15, -0.064, 0.014, 0.8, 0.01, 'seam'); plateS(-0.95, 0.95, 0.62, 0.74, -0.03, 1, 'hazard', [0, 0, 7, 1]);
+    plateS(-0.36, 0.36, 1.3, 1.46, -0.064, 1, 'inkOnTrim', POLICE);
+    cbox(0, 0.5, -0.07, 2.1, 0.16, 0.24, 'clad', 0.04); box(0, 0.5, -0.194, 0.4, 0.1, 0.01, 'white');
+    both((sx) => {
+      cbox(sx * 0.42, 0.66, L + 0.17, 0.14, 0.3, 0.26, 'clad', 0.03); cbox(sx * 0.7, 1.44, L + 0.36, 0.1, 0.5, 0.1, 'dark', 0.02); cbox(sx * 0.7, 1.66, L + 0.2, 0.1, 0.08, 0.42, 'dark', 0.02);   // the ram's arms, the bull bar's uprights                                                     // the ram's arms
+      cbox(sx * 0.98, 1.3, L + 0.02, 0.36, 0.34, 0.08, 'dark', 0.02); box(sx * 0.95, 1.32, L + 0.064, 0.22, 0.2, 0.02, 'head'); box(sx * 1.1, 1.32, L + 0.064, 0.06, 0.2, 0.02, 'amber');
+      box(sx * 0.88, 1.75, -0.012, 0.1, 0.24, 0.012, 'tail'); box(sx * 0.95, 0.52, -0.194, 0.14, 0.05, 0.01, 'amber');
+      for (const q of [0.62, 1.66, 2.7, 3.62]) cbox(sx * 1.14, 1.34, q, 0.14, 0.66, q > 3 ? 0.74 : 0.94, 'grey', 0.035);                     // bolted-on armour slabs
+      cbox(sx * 1.214, 1.3, 2.07, 0.02, 0.14, 3.84, 'frame', 0.006);                                                       // the orange band down the flank
+      plateX(4.72, 5.3, 1.3, 1.42, sx * 1.1, 'inkOnTrim', POLICE);
+      for (const q of [0.24, 1.0, 1.28, 2.04, 2.32, 3.08]) for (const y of [1.08, 1.58]) cbox(sx * 1.215, y, q, 0.03, 0.06, 0.06, 'steel', 0.012);   // rivets
+      for (const y of [1.88, 2.0, 2.12]) box(sx * (1.0 - (y - 1.7) * 0.14), y, 3.75, 0.03, 0.03, 0.56, 'dark');            // bars over the side slits
+      for (const q of [0.8, 1.6, 2.4]) cbox(sx * 0.96, 2.0, q, 0.03, 0.12, 0.34, 'trim', 0.01);                          // gun ports
+      tube([[sx * 1.22, 0.78, 1.5], [sx * 1.25, 0.78, 3.9]], 0.055, 'steel', 6);                                         // the rail down the flank
+      for (const q of [1.6, 2.7, 3.8]) cbox(sx * 1.14, 0.78, q, 0.2, 0.09, 0.1, 'clad', 0.02);
+      cbox(sx * 1.1, 0.5, 3.5, 0.08, 0.2, 1.1, 'dark', 0.02);
+      cbox(sx * 1.14, 1.9, 4.5, 0.16, 0.24, 0.1, 'dark', 0.02);
+      tube([[sx * 0.8, 2.36, 0.3], [sx * 0.84, 3.1, 0.0]], 0.011, 'trim', 5);                                             // whip aerials
+    });
+    cbox(-0.72, 2.42, 4.06, 0.16, 0.14, 0.2, 'trim', 0.03); box(-0.72, 2.42, 4.165, 0.11, 0.09, 0.012, 'head');             // spotlight
+    for (const c of WH) wheel(c, 0.9, r, 0.48, 'block');
+    return b.done();
+  },
+  // 12 COMET — hatchback: a short upright car, the roof carried right back to a steep tailgate, square lamps
+  comet() {
+    const L = 4.6, b = builder(L), { loft, cbox, box, both, wheel, flare } = b, WH = [0.86, 3.72], r = 0.34;
+    const A = WH.map((c) => roundArch(c, 0.42, 0.27, r + 0.02)), SL = [[0, 0.38], [0.14, 0.27], [L - 0.14, 0.27], [L, 0.36]], YB = [[0, 0], ...A[0], ...A[1], [L, 0]];
+    const YS = [[0, 0.98], [0.08, 1.03], [2.9, 1.02], [3.3, 0.98], [4.45, 0.86], [L, 0.78]], WM = [[0, 0.9], [0.14, 0.97], [L - 0.2, 0.97], [L, 0.88]];
+    loft({ at: ks(YB, SL, YS, WM), mat: (s, j) => (j < 2 ? 'clad' : 'body'), rear: 'body', front: 'body',
+      seams: [[1.5, 2, 3], [2.72, 2, 3], [3.3, 5], [0.26, 2, 4], [4.3, 2, 4]],
+      ring: (s) => cutRing(slabRing(pl(SL, s), pl(YS, s), pl(WM, s), 0.5, 0.76), pl(YB, s)) });
+    both((sx) => A.forEach((a, i) => flare(sx, 0.974, a.slice(1, -1), [WH[i], 0.3], 0.05, 0.014, 'clad')));
+    const RF = [[0.1, 0], [0.6, 1], [2.5, 1], [3.3, 0]];
+    loft({ at: [...ks(RF), 0.78, 1.46, 1.54], open: true,
+      mat: (s, j) => (j === 1 ? 'body' : j === 0 ? (s < 0.78 ? 'body' : within(s, 1.46, 1.54) ? 'trim' : 'glass') : within(s, 0.6, 2.5) ? 'body' : 'glass'),
+      ring: (s) => cabRing(pl(YS, s) - 0.004, pl(RF, s), 1.5, 0.07, 0.91, 0.8, 0.07) });
+    for (const c of WH) box(0, 0.5, c, 1.3, 0.62, 0.86, 'under');
+    cbox(0, 0.46, -0.03, 1.84, 0.2, 0.12, 'clad', 0.03); box(0, 0.62, -0.012, 0.44, 0.1, 0.01, 'white'); cbox(0, 0.9, -0.01, 0.6, 0.03, 0.012, 'trim', 0.004);
+    cbox(0, 1.5, 0.52, 1.44, 0.035, 0.2, 'body', 0.012);                                                                  // a lip over the tailgate glass
+    cbox(0, 0.62, L + 0.004, 0.86, 0.12, 0.03, 'trim', 0.012); cbox(0, 0.4, L - 0.01, 1.8, 0.16, 0.14, 'clad', 0.03); box(0, 0.4, L + 0.064, 0.4, 0.09, 0.01, 'white');
+    cbox(-0.6, 0.3, -0.03, 0.08, 0.06, 0.14, 'chrome', 0.02);
+    both((sx) => {
+      box(sx * 0.66, 0.84, -0.014, 0.36, 0.15, 0.012, 'tail'); box(sx * 0.82, 0.84, -0.016, 0.06, 0.15, 0.012, 'amber');
+      box(sx * 0.64, 0.64, L + 0.012, 0.34, 0.12, 0.02, 'head'); box(sx * 0.83, 0.64, L + 0.012, 0.05, 0.12, 0.02, 'amber');
+      cbox(sx * 0.97, 1.08, 3.1, 0.15, 0.07, 0.1, 'body', 0.02); for (const q of [1.7, 2.5]) box(sx * 0.984, 0.86, q, 0.012, 0.022, 0.14, 'trim');
+      box(sx * 0.982, 0.6, 2.3, 0.014, 0.045, 1.9, 'trim');
+    });
+    wheel(WH[0], 0.82, r, 0.28, 'disc'); wheel(WH[1], 0.82, r, 0.28, 'disc');
+    return b.done();
+  },
+  // 13 TOURER — estate: the saloon's long slab with the roof run to the tail, a rack on it, a darker band along the flanks
+  tourer() {
+    const L = 5.0, b = builder(L), { loft, cbox, box, both, wheel, flare, tube } = b, WH = [0.98, 4.02], r = 0.36;
+    const A = WH.map((c) => roundArch(c, 0.44, 0.27, r + 0.02)), SL = [[0, 0.37], [0.14, 0.27], [L - 0.14, 0.27], [L, 0.37]], YB = [[0, 0], ...A[0], ...A[1], [L, 0]];
+    const YS = [[0, 0.97], [0.1, 1.02], [1.0, 1.02], [3.6, 0.99], [4.86, 0.92], [L, 0.85]], WM = [[0, 0.93], [0.16, 1.0], [L - 0.16, 1.0], [L, 0.93]];
+    loft({ at: [...ks(YB, SL, YS, WM), 1.5, 3.5], mat: (s, j) => (j < 2 ? 'clad' : j === 2 && within(s, 1.5, 3.5) ? 'body2' : 'body'), rear: 'body', front: 'body',
+      seams: [[1.72, 2, 3], [2.5, 2, 3], [3.34, 2, 3], [3.58, 5], [0.3, 2, 4], [4.68, 2, 4]],
+      ring: (s) => cutRing(slabRing(pl(SL, s), pl(YS, s), pl(WM, s), 0.5, 0.74), pl(YB, s)) });
+    both((sx) => A.forEach((a, i) => flare(sx, 1.004, a.slice(1, -1), [WH[i], 0.3], 0.05, 0.014, 'clad')));
+    const RF = [[0.08, 0], [0.42, 1], [2.95, 1], [3.78, 0]];
+    loft({ at: [...ks(RF), 0.56, 1.3, 1.38, 2.27, 2.35], open: true,
+      mat: (s, j) => (j === 1 ? 'body' : j === 0 ? (s < 0.56 ? 'body' : within(s, 1.3, 1.38) || within(s, 2.27, 2.35) ? 'trim' : 'glass') : within(s, 0.42, 2.95) ? 'body' : 'glass'),
+      ring: (s) => cabRing(pl(YS, s) - 0.004, pl(RF, s), 1.47, 0.07, 0.94, 0.82, 0.07) });
+    for (const c of WH) box(0, 0.5, c, 1.36, 0.62, 0.9, 'under');
+    cbox(0, 0.41, -0.07, 1.94, 0.09, 0.12, 'chrome', 0.03); box(0, 0.6, -0.012, 0.46, 0.11, 0.01, 'white'); cbox(0, 0.86, -0.01, 0.5, 0.03, 0.012, 'chrome', 0.004);
+    cbox(0, 0.62, L + 0.004, 1.5, 0.36, 0.03, 'trim', 0.012); for (const y of [0.54, 0.64, 0.74]) box(0, y, L + 0.02, 0.9, 0.03, 0.012, 'clad');
+    cbox(0, 0.4, L + 0.05, 1.9, 0.09, 0.12, 'chrome', 0.03); box(0, 0.4, L + 0.115, 0.44, 0.1, 0.01, 'white');
+    cbox(-0.62, 0.3, -0.05, 0.085, 0.065, 0.16, 'chrome', 0.02);
+    both((sx) => {
+      box(sx * 0.86, 0.86, -0.014, 0.12, 0.3, 0.012, 'tail'); box(sx * 0.86, 0.66, -0.014, 0.12, 0.06, 0.012, 'amber');
+      box(sx * 0.6, 0.64, L + 0.022, 0.26, 0.13, 0.02, 'head'); box(sx * 0.82, 0.64, L + 0.022, 0.1, 0.13, 0.02, 'amber');
+      cbox(sx * 1.0, 1.07, 3.46, 0.17, 0.07, 0.11, 'body', 0.02); for (const q of [1.98, 2.78]) box(sx * 1.014, 0.86, q, 0.012, 0.022, 0.15, 'trim');
+      tube([[sx * 0.72, 1.56, 0.55], [sx * 0.72, 1.56, 2.8]], 0.02, 'chrome', 6); for (const q of [0.6, 1.65, 2.75]) cbox(sx * 0.72, 1.515, q, 0.05, 0.07, 0.07, 'trim', 0.01);   // roof rack
+    });
+    for (const q of [0.9, 1.65, 2.4]) tube([[-0.72, 1.56, q], [0.72, 1.56, q]], 0.016, 'chrome', 6);
+    wheel(WH[0], 0.84, r, 0.3, 'disc'); wheel(WH[1], 0.84, r, 0.3, 'disc');
+    return b.done();
+  },
+  // 14 DRIFTER — coupé: low and long in the bonnet, a fastback under louvres, a lip on the tail, the lamps a thin strip in the nose
+  drifter() {
+    const L = 5.0, b = builder(L), { loft, cbox, box, both, wheel, flare } = b, WH = [0.95, 4.0], r = 0.36;
+    const A = WH.map((c) => roundArch(c, 0.44, 0.26, r + 0.02)), SL = [[0, 0.36], [0.14, 0.26], [L - 0.14, 0.26], [L, 0.34]], YB = [[0, 0], ...A[0], ...A[1], [L, 0]];
+    const YS = [[0, 0.9], [0.1, 0.95], [1.2, 0.95], [3.5, 0.9], [4.8, 0.72], [L, 0.64]], WM = [[0, 0.92], [0.16, 0.99], [L - 0.3, 0.99], [L, 0.9]];
+    loft({ at: ks(YB, SL, YS, WM), mat: (s, j) => (j < 2 ? 'clad' : 'body'), rear: 'body', front: 'body',
+      seams: [[1.9, 2, 3], [3.2, 2, 3], [3.5, 5], [0.3, 2, 4], [4.5, 5]],
+      ring: (s) => cutRing(slabRing(pl(SL, s), pl(YS, s), pl(WM, s), 0.46, 0.7), pl(YB, s)) });
+    both((sx) => A.forEach((a, i) => flare(sx, 0.994, a.slice(1, -1), [WH[i], 0.3], 0.05, 0.014, 'clad')));
+    const RF = [[0.5, 0], [1.75, 1], [2.55, 1], [3.45, 0]];
+    loft({ at: [...ks(RF), 1.5], open: true,
+      mat: (s, j) => (j === 1 ? 'body' : j === 0 ? (s < 1.5 ? 'body' : 'glass') : within(s, 1.75, 2.55) ? 'body' : 'glass'),
+      ring: (s) => cabRing(pl(YS, s) - 0.004, pl(RF, s), 1.3, 0.06, 0.92, 0.76, 0.07) });
+    for (const c of WH) box(0, 0.48, c, 1.36, 0.6, 0.9, 'under');
+    for (let k = 0; k < 5; k++) { const q = 0.72 + k * 0.2; box(0, 0.95 + 0.35 * (q - 0.5) / 1.25 + 0.03, q, 1.5 - k * 0.06, 0.02, 0.13, 'trim', 0, 0.27); }     // louvres down the fastback
+    cbox(0, 0.99, 0.1, 1.84, 0.05, 0.26, 'body', 0.015, 0, 0.16);                                                         // the lip on the tail
+    cbox(0, 0.74, -0.004, 1.86, 0.16, 0.03, 'trim', 0.01); cbox(0, 0.44, -0.02, 1.86, 0.2, 0.1, 'clad', 0.03); box(0, 0.5, -0.074, 0.44, 0.1, 0.01, 'white');
+    for (const x of [-0.6, 0.6]) cbox(x, 0.29, -0.04, 0.1, 0.06, 0.14, 'chrome', 0.02);
+    cbox(0, 0.36, L - 0.02, 1.84, 0.14, 0.16, 'clad', 0.03); box(0, 0.36, L + 0.064, 0.4, 0.09, 0.01, 'white');
+    both((sx) => {
+      for (let k = 0; k < 3; k++) box(sx * (0.36 + k * 0.2), 0.74, -0.022, 0.17, 0.09, 0.012, k === 2 ? 'amber' : 'tail');
+      box(sx * 0.58, 0.52, L + 0.012, 0.46, 0.045, 0.02, 'head'); box(sx * 0.86, 0.52, L + 0.012, 0.06, 0.045, 0.02, 'amber');
+      box(sx * 0.56, 0.745, 4.62, 0.4, 0.012, 0.24, 'seam', 0, -0.137);                                                    // the lids of the pop-up lamps
+      cbox(sx * 0.98, 1.0, 3.3, 0.15, 0.06, 0.1, 'body', 0.02); box(sx * 1.004, 0.8, 2.6, 0.012, 0.022, 0.15, 'trim');
+      box(sx * 1.004, 0.5, 2.5, 0.012, 0.05, 1.9, 'trim');
+    });
+    wheel(WH[0], 0.84, r, 0.3, 'disc'); wheel(WH[1], 0.84, r, 0.3, 'disc');
     return b.done();
   },
   // 07 RELAY — van: a dark wedge of a cab, a pale cargo pod with cut corners riding behind it on a low chassis with faceted

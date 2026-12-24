@@ -482,6 +482,7 @@ export function stepGame(g, inp, out) {
     if (g.polM === P_WARN) { g.polM = P_TAIL; g.ramNext = Math.max(g.ramNext, gt + 2); out.push({ k: 'outrun', who: 'pol' }); }
     else if (g.polM === P_CHARGE && g.polZ < -(POL_HL + CAR_HL)) { g.polM = P_BACK; g.polT = gt; out.push({ k: 'outrun', who: 'pol' }); }
     // (higher up only every second or third burst gives the life back: nHl counts the bursts since the last one that did)
+    if (healReady(g)) out.push({ k: 'plus' });                                // this burst is one that gives a life back (said with full lives too: the car shows green plus signs)
     if (g.lives < 2 && healReady(g)) { g.lives = 2; g.pcl = 0; g.nHl = 0; out.push({ k: 'shake' }); }
     else { if (g.lives < 2) out.push({ k: 'noheal', left: healLeft(g) - 1 }); if (g.nHl < 8) g.nHl++; }
     if (lvOf(g) >= G.coolLv) { /* up here the bursts no longer cool the heat */ }

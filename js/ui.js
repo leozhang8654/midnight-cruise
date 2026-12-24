@@ -467,7 +467,7 @@ export class UI {
     set('tailText', hint > 0 ? 1 + hl : 0, (v) => { E.gTailText.textContent = v ? (v === 1 ? 'NITRO SHAKES THEM OFF' : `${v === 2 ? 'TWO' : 'THREE'} NITROS SHAKE THEM OFF`) : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v ? 1 : 0; });
     set('tailA', (hint > 0 ? hint : 1).toFixed(2), (v) => { E.gTail.style.opacity = v; });
     set('trbS', on && !Gm.over && Gm.lives < 2 && Gm.nstock > 0 && !hl ? '1' : '0', (v) => { E.turbo.dataset.shake = v; });       // a charge in stock on the last life, and it will give the life back: the nitro button wears a pink ring
-    // where not every burst gives the life back, the button shows whether the next one will (a heart, lit or dim)
+    // where not every burst gives the life back, the button shows whether the next one will (a green plus, lit or out)
     set('trbH', on && !Gm.over && !Gm.free && Gm.healEvery > 1 ? (hl ? '0' : '1') : '', (v) => { E.turbo.dataset.heal = v; });
     set('tail', tail.toFixed(3), () => { E.gTail.style.visibility = tail > 0 ? 'visible' : 'hidden'; E.gTailBar.style.transform = `scaleX(${(hint > 0 ? 0 : tail).toFixed(3)})`; });
     // police lights at the bottom corners, alternating red and blue: faint while they hang back, strong on the tail

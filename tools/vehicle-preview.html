@@ -22,7 +22,8 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.Shade
   fragmentShader: 'precision highp float; varying vec3 vP; void main(){ float d = length(vP.xy); gl_FragColor = vec4(mix(vec3(0.075, 0.085, 0.16), vec3(0.035, 0.04, 0.085), smoothstep(2.0, 16.0, d)), 1.0); }' }));
 ground.rotation.x = -Math.PI / 2; scene.add(ground);
 const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
-const PAINT = { monolith: [[0.62, 0.64, 0.7], [0.3, 0.36, 0.5], [0.68, 0.6, 0.48], [0.17, 0.18, 0.23]], nomad: [[0.2, 0.4, 0.32], [0.5, 0.44, 0.3], [0.28, 0.32, 0.42], [0.45, 0.2, 0.16]], orbit: [[0.62, 0.56, 0.82], [0.5, 0.74, 0.72], [0.8, 0.8, 0.85]] };
+const MUTED = [[0.42, 0.46, 0.56], [0.5, 0.36, 0.34], [0.3, 0.42, 0.44], [0.6, 0.56, 0.48], [0.2, 0.22, 0.3]];
+const PAINT = { comet: MUTED, tourer: MUTED, drifter: MUTED, monolith: [[0.62, 0.64, 0.7], [0.3, 0.36, 0.5], [0.68, 0.6, 0.48], [0.17, 0.18, 0.23]], nomad: [[0.2, 0.4, 0.32], [0.5, 0.44, 0.3], [0.28, 0.32, 0.42], [0.45, 0.2, 0.16]], orbit: [[0.62, 0.56, 0.82], [0.5, 0.74, 0.72], [0.8, 0.8, 0.85]] };
 const long = (s) => s === 'leviathan' || s === 'orbit';
 const rows = (Q.get('rows') ? Q.get('rows').split(',').map((i) => VEHICLE_STYLES[+i]) : VEHICLE_STYLES);
 const views = [[Math.PI - 0.75, 0.22], [0, 0.1], [0.7, 0.3], [Math.PI / 2, 0.06], [Math.PI, 0.3], [0.9, 1.05], [Math.PI - 0.62, 0.09]];   // azimuth (0 = from behind, π = nose-on), elevation

@@ -226,6 +226,7 @@ function gameFrame(tl, T, sim, sv, rew, car, post, ui, reduced) {
     if (e.k === 'strike' && age < (e.d || 0.45) && Math.abs(e.lane * L - sim.x) < L * 1.6) kick(side(e.lane), 0.0035 * (1 - age / (e.d || 0.45)), age % 0.09, 70);   // gunfire nearby rattles the camera
     if (e.k === 'level' && e.n && e.up && age < 0.5) { { post.tracking = Math.max(post.tracking, 0.45 * Math.exp(-age / 0.14)); post.trackY = 0.5 + 0.4 * Math.sin(e.n); } post.rgb = Math.max(post.rgb, 1 + 3 * Math.exp(-age / 0.2)); glow([0.9, 0.1, 0.8], 0.09 * Math.exp(-age / 0.15)); }
     if (e.k === 'star' && e.up && age < 0.9) { const bl = Math.floor(age * 10) % 2; glow(bl ? [0.05, 0.15, 1] : [1, 0.04, 0.1], 0.07 * (1 - age / 0.9)); }
+    if (e.k === 'plus' && age < 1.9) out.bursts.push({ x: sim.x, dz: 0, age, seed: e.t * 13.7, kind: 'heal' });       // a burst that gives a life back (with full lives too): green plus signs rise off the car
     if (e.k === 'charge' && age < 0.4) glow([1, 0.72, 0.2], 0.14 * Math.exp(-age / 0.1));
     if (e.k === 'charge' && age < 1.6) gain = { age, n: e.n };               // the energy has filled a nitro charge: +1 NITRO rises from the button
     if ((e.k === 'smash' || e.k === 'near' || e.k === 'dodge' || e.k === 'shove' || e.k === 'chainend') && age < 0.4) bump = Math.max(bump, Math.exp(-age / 0.1));
