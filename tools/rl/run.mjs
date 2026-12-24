@@ -45,9 +45,9 @@ export const rng32 = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Ma
 
 // A driver drawn at random between (and a little beyond) the four of tools/human.mjs, so the learner meets a crowd and not
 // eleven faces. No fumbles and no missed swipes: those two styles are kept out of training, to test on drivers it never met.
-export function randomStyle(rnd) {
+export function randomStyle(rnd, lean = {}) {         // (lean: the share of weak drivers and of daredevils, where the training wants more of them)
   // (a third of the drivers are drawn from the weak end: a beginner who is driven off the road is the worst the game can do)
-  const c = (v) => clamp(v, 0, 1), u = rnd() < 0.33 ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
+  const c = (v) => clamp(v, 0, 1), u = rnd() < (lean.weak ?? 0.33) ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
   const N = S.novice, X = S.expert, n = rnd(), nitro = n < 0.6 ? 'balanced' : n < 0.8 ? 'hoard' : 'eager';
   // (a driver is not always the same from start to end: some get better as they go, some tire, and now and then the wheel
   // changes hands. The last two are what a controller that only ever met steady drivers handles worst.)
@@ -55,7 +55,7 @@ export function randomStyle(rnd) {
   if (kind < 0.12) return { learn: ['novice', rnd() < 0.5 ? 'expert' : 'skilled', 20 + Math.floor(rnd() * 40)], nitro };
   if (kind < 0.20) return { learn: [pick(['expert', 'skilled']), pick(['novice', 'average']), 40 + Math.floor(rnd() * 60)], nitro };
   if (kind < 0.26) return { swap: [pick(['expert', 'skilled', 'average']), pick(['novice', 'average']), 60 + Math.floor(rnd() * 140)], nitro };
-  return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < 0.15 ? { dare: true } : {}) };
+  return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < (lean.dare ?? 0.15) ? { dare: true } : {}) };
 }
 
 // a copy of anything made of plain data (objects keep their class, shared parts stay shared)
