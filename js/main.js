@@ -77,7 +77,7 @@ app.addEvent = (type, data = {}) => {
   audio.send(ev);
   return ev;
 };
-// the level a run starts at: the one chosen in the settings; with the learned difficulty (?dda=2) and none chosen, part-way up
+// the level a run starts at: the one chosen in the settings; with the learned difficulty and none chosen, part-way up
 // (RL.START), except on a player's very first run
 const startLv = () => (app.startLv | 0) || (ddaKind === '2' && !ddaFirst ? RL.START : 0);
 app.start = () => {
@@ -98,10 +98,12 @@ const ui = new UI(app);
 // the skill observer watches every run (it only reads the timeline); ?ai=1 or the ` key shows what it thinks
 const skill = new SkillObserver(), monitor = new Monitor(skill, { open: Q.get('ai') === '1' });
 let skillErr = false;
-// dynamic difficulty: for now only on request. ?dda=1 is the rule-based controller (js/dda.js), ?dda=2 the learned one
-// (js/dda-rl.js). Either reads the observer and sets the pace of the level and the easing of the road through timeline events,
-// like any input.
-const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') : null;
+// dynamic difficulty: the learned controller (js/dda-rl.js) is on unless the address says otherwise: ?dda=0 is the fixed
+// climb, ?dda=1 the rule-based controller (js/dda.js), ?dda=2 the learned one. Either controller reads the observer and sets
+// the pace of the level and the easing of the road through timeline events, like any input. Not on by itself in a free
+// cruise (nothing to adjust), nor on itch.io: that page stays the fixed climb until it is decided otherwise.
+const onItch = /itch\.(io|zone)$/.test(location.hostname);
+const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') ?? (onItch || Q.get('free') === '1' ? null : '2') : null;
 const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
 if (dda) dda.kind = ddaKind;
 monitor.dda = dda;
