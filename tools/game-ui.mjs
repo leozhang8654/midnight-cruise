@@ -7,10 +7,14 @@ import { plan } from './bot.mjs';
 import { Timeline, CANONICAL } from '../js/timeline.js';
 import { scenarios } from './juice.mjs';
 import { GAME } from '../js/cue.js';
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+// (CHROME_PATH: a specific Chrome / Chromium binary, as in tools/interact.mjs; elsewhere than on a Mac it renders in software)
+const exe = process.env.CHROME_PATH, mac = process.platform === 'darwin';
+const b = await chromium.launch({ ...(exe ? { executablePath: exe } : { channel: 'chrome' }), headless: true, args: [...(mac ? ['--use-angle=metal', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-audio-output']), '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ok = (n, c, i = '') => console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${i ? '  — ' + i : ''}`);
 const logs = [];
-const open = async (ctxOpt, query = 'seed=7&tier=0') => {
+// (MC_TIER: the quality tier the live pages run at, 0 by default; a software renderer needs 6 to keep its frame rate)
+const TIER = process.env.MC_TIER || '0';
+const open = async (ctxOpt, query = 'seed=7&tier=' + TIER) => {
   const ctx = await b.newContext(ctxOpt); const p = await ctx.newPage();
   p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text().slice(0, 240)); });
   p.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
@@ -92,16 +96,14 @@ async function wreck(p, touch, once) {
   s = await gs(p); ok('after the rewind the run carries on', s.over === 0 && s.phase === 'cruise' && s.rew === 0, `score ${s.score}`);
   await p.evaluate(() => { const tl = MC.tl; for (const st of [tl._st, tl._prev, ...tl._ck.map((c) => c.st)]) { st.tapes = 0; st.g.tpOn = 0; st.g.tpAt = 1e9; } });      // (any tape left is taken away and no more are put out, to reach the end of them)
   await wreck(p);
-  s = await gs(p); ok('second crash: no tape left, REWIND disabled, HOME focused', s.over >= 1 && s.panel && s.reviveOff && s.focus === 'home', JSON.stringify({ over: s.over, tapes: s.tapes, focus: s.focus }));
+  s = await gs(p); ok('second crash: no tape left, REWIND disabled, NEW RUN focused', s.over >= 1 && s.panel && s.reviveOff && s.focus === 'retry', JSON.stringify({ over: s.over, tapes: s.tapes, focus: s.focus }));
   await p.keyboard.press('KeyR'); await p.waitForTimeout(300);
   ok('R does nothing without a tape', (await gs(p)).over >= 1);
   const lastScore = (await gs(p)).ovScore;
-  await p.keyboard.press('Enter'); await p.waitForTimeout(1300);
-  s = await gs(p); ok('Enter on HOME → home screen: START, last and best score, no replay-intro button; no HUD', s.phase === 'home' && s.start === 'visible' && s.homeScore === lastScore && !s.replay && s.hud === 'hidden' && !s.panel && s.police === 'hidden' && s.focus === 'start', JSON.stringify({ phase: s.phase, last: s.homeScore, focus: s.focus }));
-  await p.keyboard.press('Enter'); await p.waitForTimeout(900);
-  s = await gs(p); ok('START from home → the intro plays again', s.phase === 'ign' && s.hud === 'hidden', s.phase);
-  await p.keyboard.press('KeyS'); await p.waitForTimeout(900);
-  s = await gs(p); ok('S skips it → run 2, score reset, police on the bumper again', s.phase === 'cruise' && s.over === 0 && s.run === 2 && s.score < 300 && s.pol === 1 && s.tapes === GAME.tapesStart, `run ${s.run}, score ${s.score}, ${s.tapes} tapes, ct ${s.ct.toFixed(2)}`);
+  await p.keyboard.press('KeyH'); await p.waitForTimeout(1300);
+  s = await gs(p); ok('H → home screen: START, last and best score, no replay-intro button; no HUD', s.phase === 'home' && s.start === 'visible' && s.homeScore === lastScore && !s.replay && s.hud === 'hidden' && !s.panel && s.police === 'hidden' && s.focus === 'start', JSON.stringify({ phase: s.phase, last: s.homeScore, focus: s.focus }));
+  await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+  s = await gs(p); ok('START from home → no intro again: the tape winds on → run 2, score reset, police on the bumper again', s.phase === 'cruise' && s.over === 0 && s.run === 2 && s.score < 300 && s.pol === 1 && s.tapes === GAME.tapesStart, `run ${s.run}, score ${s.score}, ${s.tapes} tapes, ct ${s.ct.toFixed(2)}`);
   st = await drive(p, 3500);
   // pause menu
   await p.keyboard.press('KeyP'); await p.waitForTimeout(300);
@@ -120,10 +122,8 @@ async function wreck(p, touch, once) {
   await p.click('#resume'); await p.waitForTimeout(300);
   ok('the RESUME button resumes', (await pz()).paused === 0);
   st = await drive(p, 1200);
-  await p.click('#pause'); await p.waitForTimeout(300); await p.click('#restart'); await p.waitForTimeout(900);
-  s = await gs(p); ok('pause key, then RESTART → the intro plays', s.phase === 'ign' && s.hud === 'hidden' && (await pz()).panel === false, s.phase);
-  await p.click('#skip'); await p.waitForTimeout(900);
-  s = await gs(p); ok('SKIP INTRO → run 3 from the top', s.phase === 'cruise' && s.run === 3 && s.score < 300 && !s.paused && (await pz()).paused === 0, `run ${s.run}, score ${s.score}`);
+  await p.click('#pause'); await p.waitForTimeout(300); await p.click('#restart'); await p.waitForTimeout(1500);
+  s = await gs(p); ok('pause key, then RESTART → run 3 from the top, without the intro', s.phase === 'cruise' && s.run === 3 && s.score < 300 && !s.paused && (await pz()).paused === 0, `run ${s.run}, score ${s.score}`);
   // a hit takes a life and puts the police on the tail for good → a second hit ends the run
   st = await drive(p, 3200);
   let hit = await wreck(p, false, true);
@@ -139,7 +139,36 @@ async function wreck(p, touch, once) {
   await p.click('#home'); await p.waitForTimeout(1200);
   s = await gs(p); ok('the HOME button → home screen', s.phase === 'home' && s.start === 'visible');
   await p.click('#start'); await p.waitForTimeout(400);
-  s = await gs(p); ok('START from the home screen rewinds the tape to the intro', s.phase === 'rewind' && s.hud === 'hidden' && !s.panel);
+  s = await gs(p); ok('START from the home screen rewinds the tape and winds it on', (s.phase === 'rewind' || s.phase === 'ff') && s.hud === 'hidden' && !s.panel, s.phase);
+  await p.context().close();
+}
+// ── a new run from the results screen; the goal of the run and the records (js/goals.js) ──
+{
+  const p = await open({ viewport: { width: 1280, height: 720 } });
+  await p.evaluate(() => { localStorage.setItem('mc86.goal', '0'); localStorage.setItem('mc86.rec', JSON.stringify({ mph: 100, time: 600 })); });
+  await p.reload(); await p.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  const gl = () => p.evaluate(() => { const el = (id) => document.getElementById(id), vis = (id) => getComputedStyle(el(id)).visibility === 'visible';
+    return { home: el('home-goal').hidden ? null : el('hg-cap').textContent + '|' + el('hg-text').textContent, chip: vis('goal') ? el('goal-cap').textContent + '|' + el('goal-text').textContent : null, done: el('goal').dataset.done,
+      rs: el('rs-goal').hidden ? null : [el('rg-cap').textContent, el('rg-text').textContent, el('rg-state').textContent, el('rg-next').textContent].join('|'), recs: [...document.querySelectorAll('#rs-stats em[data-rec]')].map((e) => e.textContent),
+      retry: !!el('retry').offsetParent, stored: localStorage.getItem('mc86.goal'), rec: JSON.parse(localStorage.getItem('mc86.rec') || '{}') }; });
+  let g = await gl(); ok('the home screen names the goal that is up', g.home === 'GOAL 1/20|PASS 30 VEHICLES', g.home);
+  await p.click('#start'); await p.waitForTimeout(500); await p.click('#skip');
+  await p.waitForFunction(() => MC.state().phase === 'cruise' && MC.state().ct > 4.6, null, { timeout: 30000 });
+  g = await gl(); ok('… and so does the run as it opens', g.chip === 'GOAL 1/20|PASS 30 VEHICLES' && g.done === '0', g.chip);
+  await wreck(p); await p.waitForTimeout(2600);
+  g = await gl(); let s = await gs(p);
+  ok('results: the goal and how far the run got; NEW RUN is offered', s.panel && g.retry && /^GOAL 1\/20\|PASS 30 VEHICLES\|\d+ \/ 30\|$/.test(g.rs || ''), g.rs);
+  ok('results: a record beaten is called a new best, the others show the record', g.recs[0] === '★ NEW BEST' && g.recs[1] === 'BEST 10:00' && g.recs[2] === '' && g.rec.mph > 100 && g.rec.time === 600, JSON.stringify([g.recs, g.rec]));
+  await p.keyboard.press('KeyN'); await p.waitForTimeout(1600);
+  s = await gs(p); ok('N on the results → a new run at once, without the home screen or the intro', s.phase === 'cruise' && s.run === 2 && s.over === 0 && s.score < 300 && !s.panel && s.tapes === GAME.tapesStart, `${s.phase}, run ${s.run}, ct ${s.ct?.toFixed(2)}`);
+  const end = await drive(p, 150000, { until: (st) => st.g.passed >= 30 }); await p.waitForTimeout(500);
+  g = await gl(); ok('passing the 30th vehicle ticks the goal off there and then, for good', end.g.passed >= 30 && g.chip === '✓ GOAL COMPLETE|PASS 30 VEHICLES' && g.done === '1' && g.stored === '1', JSON.stringify({ passed: end.g.passed, chip: g.chip, stored: g.stored }));
+  await wreck(p); await p.waitForTimeout(2600);
+  g = await gl(); ok('results: the goal is complete, and the next one is named', g.rs === 'GOAL 1/20|PASS 30 VEHICLES|✓ COMPLETE|NEXT · COLLECT 40 ENERGY', g.rs);
+  await p.click('#retry'); await p.waitForTimeout(1600);
+  s = await gs(p); ok('the NEW RUN button → run 3', s.phase === 'cruise' && s.run === 3 && s.over === 0, `run ${s.run}`);
+  await p.waitForFunction(() => MC.state().ct > 4.6, null, { timeout: 30000 });
+  g = await gl(); ok('… which gets the next goal', g.chip === 'GOAL 2/20|COLLECT 40 ENERGY', g.chip);
   await p.context().close();
 }
 // ── nitro stock (deterministic: in the canonical script the energy fills two charges and both are fired) ──
@@ -175,8 +204,8 @@ async function wreck(p, touch, once) {
   ok('phone: the pause menu fits and its buttons are touch-sized', await p.evaluate(() => { const r = document.getElementById('paused').getBoundingClientRect(); return !document.getElementById('paused').hidden && r.left >= 0 && r.right <= 390 && ['resume', 'restart', 'home2'].every((id) => document.getElementById(id).getBoundingClientRect().height >= 44); }));
   await p.tap('#home2'); await p.waitForTimeout(1200);
   s = await gs(p); ok('phone: HOME → home screen', s.phase === 'home' && s.start === 'visible');
-  await p.tap('#start'); await p.waitForTimeout(900); await p.tap('#skip'); await p.waitForTimeout(900);
-  s = await gs(p); ok('phone: START, then SKIP INTRO → a new run', s.phase === 'cruise' && s.run === 2);
+  await p.tap('#start'); await p.waitForTimeout(1800);
+  s = await gs(p); ok('phone: START → a new run, without the intro', s.phase === 'cruise' && s.run === 2);
   await p.context().close();
 }
 // ── the title's neon, the energy counter, the smash chain and the results screen (staged moments, seeked to) ──

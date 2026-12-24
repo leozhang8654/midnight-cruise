@@ -27,7 +27,7 @@
   <div id="cine" aria-hidden="true"><i class="cb-t"></i><i class="cb-b"></i><p id="cine-cap"></p></div>
 
   <h1 class="sr-only">Midnight Cruise — 1986</h1>
-  <p class="sr-only" id="about">Midnight Cruise — 1986 is a single-player synthwave arcade police chase. The car accelerates automatically and has no brake. Press the left and right arrow keys or A and D, or click or tap the left and right halves of the road, to change lane. The energy cells along the road charge the nitro: when a charge is full, press the up arrow or the NITRO button to boost through traffic and restore a lost life. Up to three charges are kept. Every vehicle rammed in one boost adds a link to a smash chain, each link worth more than the last, and a boost leaves the police behind. You start with two lives; a hit costs one, and another hit before you recover ends the run. After a wreck or capture, spend a spare tape to rewind three seconds. Every run starts with one tape. More appear on the road as glowing cassettes: drive through one to pick it up. You can carry three, and each one you take makes the next rarer. Open Settings with O or the gear icon to adjust music, colours and the starting threat level, from 0 to 20. Energy cells are counted at the top left. When the run ends a results screen counts up the score and grades it. Your best score is saved in this browser when local storage is available.</p>
+  <p class="sr-only" id="about">Midnight Cruise — 1986 is a single-player synthwave arcade police chase. The car accelerates automatically and has no brake. Press the left and right arrow keys or A and D, or click or tap the left and right halves of the road, to change lane. The energy cells along the road charge the nitro: when a charge is full, press the up arrow, Shift or the NITRO button to boost through traffic and restore a lost life. Up to three charges are kept. Every vehicle rammed in one boost adds a link to a smash chain, each link worth more than the last, and a boost leaves the police behind. You start with two lives; a hit costs one, and another hit before you recover ends the run. After a wreck or capture, spend a spare tape to rewind three seconds, or press N for a new run right away. Every run starts with one tape. More appear on the road as glowing cassettes: drive through one to pick it up. You can carry three, and each one you take makes the next rarer. Open Settings with O or the gear icon to adjust music, colours and the starting threat level, from 0 to 20. Energy cells are counted at the top left. When the run ends a results screen counts up the score and grades it. Each run has one goal from a list of twenty; reaching it brings up the next. Your best score, your records and your goals are saved in this browser when local storage is available.</p>
 
   <!-- VCR on-screen display (crisp, above the tape image) -->
   <div id="osd" aria-hidden="true">
@@ -42,7 +42,8 @@
       <span class="start-icon" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z"/></svg></span>
       <span class="start-label">START DRIVE</span>
     </button>
-    <p class="start-note" id="start-note">Sound on · ← → change lane · ↑ nitro</p>
+    <p class="start-note" id="start-note">Sound on · ← → change lane · ↑ or Shift nitro</p>
+    <p class="home-goal" id="home-goal" hidden><span id="hg-cap">GOAL 1/20</span><b id="hg-text"></b></p>
   </div>
 
   <nav id="corner" aria-label="Sequence">
@@ -81,6 +82,7 @@
     <span class="ch-bar"><u id="ch-bar"></u></span>
     <span class="ch-hit" id="ch-hit"></span>
   </div>
+  <div id="goal" aria-hidden="true"><span id="goal-cap">GOAL</span><b id="goal-text"></b></div>
   <div id="gpops" aria-hidden="true"><p></p><p></p><p></p></div>
   <div id="police" aria-hidden="true"><i class="pl"></i><i class="pr"></i></div>
   <!-- the results screen: how the run ended, the score counted up line by line, the grade, and what to do next -->
@@ -111,22 +113,25 @@
         <li data-k="draft"><span>SLIPSTREAM</span><i></i><b>0</b></li>
       </ol>
       <dl class="rs-stats" id="rs-stats">
-        <div><dt>TOP SPEED</dt><dd id="ov-speed">0</dd></div>
-        <div><dt>TIME</dt><dd id="rs-time">0:00</dd></div>
-        <div><dt>BEST CHAIN</dt><dd id="ov-combo">0</dd></div>
-        <div><dt>POLICE WRECKED</dt><dd id="rs-take">0</dd></div>
-        <div><dt>NITRO FIRED</dt><dd id="rs-nitro">0</dd></div>
+        <div><dt>TOP SPEED</dt><dd id="ov-speed">0</dd><em data-rec></em></div>
+        <div><dt>TIME</dt><dd id="rs-time">0:00</dd><em data-rec></em></div>
+        <div><dt>BEST CHAIN</dt><dd id="ov-combo">0</dd><em data-rec></em></div>
+        <div><dt>POLICE WRECKED</dt><dd id="rs-take">0</dd><em data-rec></em></div>
+        <div><dt>NITRO FIRED</dt><dd id="rs-nitro">0</dd><em data-rec></em></div>
         <div><dt>WANTED</dt><dd id="ov-star">★☆☆☆☆</dd></div>
       </dl>
+      <p class="rs-goal" id="rs-goal" hidden><span id="rg-cap">GOAL 1/20</span><b id="rg-text"></b><i id="rg-state"></i><span class="rg-next" id="rg-next"></span></p>
       <div class="ov-btns">
         <button id="revive" class="start" type="button"><span class="start-icon" aria-hidden="true"><svg viewBox="0 0 16 10"><path d="M15 1 L9 5 L15 9 Z M8 1 L2 5 L8 9 Z"/></svg></span><span class="start-label">REWIND 3&nbsp;S</span><small id="ov-tapes">1 TAPE</small></button>
+        <button id="retry" class="ghost on" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 A4.5 4.5 0 1 0 10.5 6 H8.9 A2.9 2.9 0 1 1 6 3.1 V5 L9.6 2.4 6 0 Z"/></svg> NEW RUN</button>
         <button id="home" class="ghost on" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 L11.5 6 H10 V11 H7.2 V7.6 H4.8 V11 H2 V6 H0.5 Z"/></svg> HOME</button>
       </div>
-      <p class="ov-keys"><span class="ov-rk"><kbd>R</kbd> REWIND</span><kbd>H</kbd> HOME</p>
+      <p class="ov-keys"><span class="ov-rk"><kbd>R</kbd> REWIND</span><kbd>N</kbd> NEW RUN <kbd>H</kbd> HOME</p>
     </div>
   </section>
   <section id="paused" role="dialog" aria-labelledby="paused-title" hidden>
     <h2 id="paused-title">PAUSED</h2>
+    <p class="pz-goal" id="pz-goal" hidden><span id="pg-cap">GOAL</span><b id="pg-text"></b><i id="pg-state"></i></p>
     <button id="resume" class="start" type="button"><span class="start-icon" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z"/></svg></span><span class="start-label">RESUME</span></button>
     <div class="ov-btns">
       <button id="restart" class="ghost on" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 A4.5 4.5 0 1 0 10.5 6 H8.9 A2.9 2.9 0 1 1 6 3.1 V5 L9.6 2.4 6 0 Z"/></svg> RESTART</button>

@@ -111,7 +111,11 @@ ok('O opens the settings panel, Esc closes it', await p.evaluate(() => document.
 await p.keyboard.press('p'); await p.waitForTimeout(900);
 ok('P resumes the run', await p.evaluate(() => !MC.state().ui.g.paused && MC.state().thr > 0.8));
 await p.screenshot({ path: 'renders/test_cruise.png' });
-// pause menu → home screen → START opens with the intro again → skip
+// Shift fires the nitro too (in free mode the charge is back seven seconds after it was used)
+await p.waitForFunction(() => MC.tl.turboReady(MC.state().T) >= 1, null, { timeout: 15000 });
+await p.keyboard.press('ShiftLeft'); await p.waitForTimeout(80);
+ok('Shift fires the nitro', (await p.evaluate(() => MC.tl.nitros(MC.state().T).length)) === 2);
+// pause menu → home screen → START winds the tape on and drives (the intro only opens the first start of a visit)
 await p.waitForTimeout(6000);
 await p.keyboard.press('KeyP'); await p.waitForTimeout(300);
 ok('P pauses and opens the menu (RESUME, RESTART, HOME)', await p.evaluate(() => !document.getElementById('paused').hidden && document.activeElement.id === 'resume' && !!document.getElementById('restart').offsetParent && !!document.getElementById('home2').offsetParent));
@@ -120,16 +124,12 @@ s = await st(); ok('HOME → home screen with START, and no separate replay-intr
 await p.click('#start'); await p.waitForTimeout(300);
 s = await st(); ok('START on the home screen → the tape rewinds', s.phase === 'rewind');
 await p.waitForTimeout(1500);
-s = await st(); ok('… and the intro plays', s.phase === 'ign', `it=${s.it?.toFixed(2)}`);
-await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-s = await st(); ok('SKIP → fast-forward', s.phase === 'ff' || s.phase === 'cruise');
-await p.waitForTimeout(600);
-s = await st(); ok('skip lands in cruise', s.phase === 'cruise');
+s = await st(); ok('… and the run starts without the intro', s.phase === 'cruise' && s.ct < 1.6, `${s.phase} ct=${s.ct?.toFixed(2)}`);
 // home again: Enter starts, and S pressed during the rewind skips the intro as it begins
 await p.keyboard.press('Escape'); await p.waitForTimeout(200); await p.keyboard.press('KeyH'); await p.waitForTimeout(1300);
 s = await st(); ok('Esc pauses, H goes home', s.phase === 'home');
 await p.keyboard.press('Enter'); await p.waitForTimeout(250); await p.keyboard.press('KeyS'); await p.waitForTimeout(1300);
-s = await st(); ok('Enter on the home screen, then S: the intro is skipped and the run starts', s.phase === 'cruise' && s.ct < 1.6, `ct=${s.ct?.toFixed(2)}`);
+s = await st(); ok('Enter on the home screen (S during the rewind changes nothing): the run starts', s.phase === 'cruise' && s.ct < 1.6, `ct=${s.ct?.toFixed(2)}`);
 const ign = await p.evaluate(() => { const sg = MC.tl._derive().segs[0]; return sg.end - sg.s; });
 ok('opening length 26.000 s', Math.abs(ign - 26) < 1e-9, ign.toFixed(6));
 // frame timing (headless GPU)
