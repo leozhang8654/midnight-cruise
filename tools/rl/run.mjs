@@ -45,7 +45,12 @@ export function randomStyle(rnd) {
   // (a third of the drivers are drawn from the weak end: a beginner who is driven off the road is the worst the game can do)
   const c = (v) => clamp(v, 0, 1), u = rnd() < 0.33 ? rnd() * 0.4 - 0.1 : rnd() * 1.2 - 0.1, v = c(u + (rnd() - 0.5) * 0.5), w = c(u + (rnd() - 0.5) * 0.5), m = (k, a, b) => a + (b - a) * k;   // u: overall · v, w: reflexes and foresight, each a little apart
   const N = S.novice, X = S.expert, n = rnd(), nitro = n < 0.6 ? 'balanced' : n < 0.8 ? 'hoard' : 'eager';
-  if (rnd() < 0.12) return { learn: ['novice', rnd() < 0.5 ? 'expert' : 'skilled', 20 + Math.floor(rnd() * 40)], nitro };
+  // (a driver is not always the same from start to end: some get better as they go, some tire, and now and then the wheel
+  // changes hands. The last two are what a controller that only ever met steady drivers handles worst.)
+  const kind = rnd(), pick = (a) => a[Math.floor(rnd() * a.length)];
+  if (kind < 0.12) return { learn: ['novice', rnd() < 0.5 ? 'expert' : 'skilled', 20 + Math.floor(rnd() * 40)], nitro };
+  if (kind < 0.20) return { learn: [pick(['expert', 'skilled']), pick(['novice', 'average']), 40 + Math.floor(rnd() * 60)], nitro };
+  if (kind < 0.26) return { swap: [pick(['expert', 'skilled', 'average']), pick(['novice', 'average']), 60 + Math.floor(rnd() * 140)], nitro };
   return { lag: m(v, N.lag + 0.06, X.lag), lapse: Math.max(0.004, m(c(u), 0.14, X.lapse)), late: [m(v, N.late[0], X.late[0]), m(v, N.late[1], X.late[1])], horizon: m(w, 1.3, 4.2), nitro, ...(rnd() < 0.15 ? { dare: true } : {}) };
 }
 
@@ -72,7 +77,7 @@ export class Run {
     this.tl = new Timeline(); this.ob = new SkillObserver(); this.rules = new Dda(this.ob, { firstRun: first });      // (the rules run alongside, as in js/dda-rl.js)
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
-    Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
+    Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
       first, rate: 1, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
       acc: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
   }
@@ -101,6 +106,7 @@ export class Run {
       for (const e of tl.gameEvents(this.gevAt, T)) { if (ATTACK.has(e.k)) this.met++; if (e.k === 'stumble' || e.k === 'crash' || e.k === 'bust') this.hitT.push(e.t - C0); }
       this.gevAt = T;
       if (sk0.learn) { const [a, b, n] = sk0.learn; this.sk = { ...sk0, ...mix(S[a], S[b], Math.min(1, this.met / n)) }; }
+      if (sk0.swap) this.sk = { ...sk0, ...S[T - C0 < sk0.swap[2] ? sk0.swap[0] : sk0.swap[1]] };      // (someone else takes the wheel at that second)
       if (st.over) {
         if (this.firstOver === null) this.firstOver = st.overT - C0;
         if (st.tapes > 0) { if (!this.reviveAt) this.reviveAt = st.overT + 1.2; if (T >= this.reviveAt) { tl.add('revive', T); this.rewinds++; this.reviveAt = 0; this.pend = []; } this.T += FS_STEP; this.i++; this.rk = 0; continue; }

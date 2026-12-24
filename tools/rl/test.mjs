@@ -10,12 +10,21 @@ import { MLP, rng32 } from './nn.mjs';
 import { drive } from '../sim/drivers.mjs';
 import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
+import { keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 let bad = 0; const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
+// the start of the next run, from what a run showed of the driver
+{ const sn = (rating, confidence = 1) => ({ rating, confidence }), K = RL.KEEP;
+  ok(keepLv(sn(90), 200) === K.max && keepLv(sn(40), 200) === 0 && Math.abs(keepLv(sn(K.from + 10), 200) - 10 * K.per) < 1e-9, 'a good run speaks for a high start, a weak one for none');
+  ok(keepLv(sn(90), K.secs - 1) === null && keepLv(sn(90, K.conf - 0.1), 200) === null && keepLv(sn(null), 200) === null && keepLv(null, 200) === null, 'a short run, or a rating not yet sure, says nothing');
+  ok(keepMix(null, 8) === 8 && keepMix(2, 8) === 5 && keepMix(6, null) === 6 && keepMix(null, null) === null, 'each run moves what is remembered half of the way');
+  ok(keepStart(null) === RL.START && keepStart(0) === RL.START && keepStart(7.4) === 7 && keepStart(K.max) === K.max, 'the next run starts there, at RL.START at least'); }
 const net = new MLP([RL.N_OBS, 32, 32, NQ], rng32(5), 3), P = { ...net.toJSON(6), prior: 0.6 }, same = (a, b) => ['final', 'hits', 'lvEnd', 'score', 'rewinds', 'firstOver'].every((k) => a[k] === b[k]);
-for (const [style, seed] of [['novice', 1000], ['fumbler', 8919], ['learner', 16838], ['touch', 24757], ['expert', 1000]]) {
+// (the last two are drivers that change on the way: one who tires, one who hands the wheel over after a minute)
+for (const [drv, seed] of [['novice', 1000], ['fumbler', 8919], ['learner', 16838], ['touch', 24757], ['expert', 1000], [{ learn: ['expert', 'novice', 40], nitro: 'balanced' }, 5417], [{ swap: ['expert', 'novice', 60], nitro: 'balanced' }, 31001]]) {
+  const style = typeof drv === 'string' ? drv : drv.learn ? 'tiring' : 'swapped';
   const ob = new SkillObserver(), rl = new DdaRl(ob, P);
-  const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => rl.decide(o.g.gt, o.g) }) } });
-  const run = new Run({ seed, style }); let copy = null, moves = [], agree = true;
+  const a = drive(seed, 150, drv, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => rl.decide(o.g.gt, o.g) }) } });
+  const run = new Run({ seed, style: drv }); let copy = null, moves = [], agree = true;
   for (;;) { const d = run.toDecision(150); if (d.done || d.cut) break; const k = best(values(P, d.x), P.prior, run.lastC); agree &&= k === best(Array.from(net.forward(d.x)), P.prior, run.lastC); if (run.t > 60 && !copy) copy = run.fork(); if (copy) moves.push(k); run.act(k); }
   const b = run.result();
   ok(same(a, b) && rl.log.length === b.moves, `${style} ${seed}: practice run = bench driver (ends ${b.final ?? 'alive'}, ${b.hits} hits, level ${b.lvEnd}, ${b.moves} knob moves)`);

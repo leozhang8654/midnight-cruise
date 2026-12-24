@@ -61,7 +61,8 @@ export function setPace(g, rate) { const lv = lvOf(g); g.lvB = lv; g.lvT = g.gt;
 //   see     (ezT) more time to see things coming, and longer warnings
 //   room    (ezG) more room between rows of traffic, fewer cut-ins
 //   police  (ezP) longer pauses between attacks and after a hit, more road before each wanted star
-//   supply  (ezS) a nitro charge from fewer cells, and the next spare tape sooner. This one also goes the other way, down to
+//   supply  (ezS) a nitro charge from fewer cells (far fewer on the last life with no charge in hand: GAME.nitroRescue), and
+//           the next spare tape sooner. This one also goes the other way, down to
 //           −1, for a driver nothing can touch: the next spare tape comes later (the nitro is left alone: it is the fun of the game)
 // g.ez is the easing of the road as one number (the mean of the first three). At 0 (the default) the game is exactly as it was.
 export const EASE = { react: 0.3, gap: 0.4, cad: 1.0, cut: 2.0, rest: 1.5, star: 1.5, nitro: 0.4, tape: 1.0 };
@@ -138,7 +139,9 @@ export const healEvery = (lv) => { let n = 1; for (const l of GAME.healLv) if (l
 export const healLeft = (g) => Math.max(0, healEvery(lvOf(g)) - 1 - g.nHl), healReady = (g) => healLeft(g) === 0;
 // how many energy cells fill one nitro charge at threat level lv
 export const nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv)) * (1 - EASE.nitro * Math.max(0, ez));   // (ez: the supply part of the easing: a charge comes sooner)
-export const needOf = (g) => nitroNeed(lvOf(g), g.ezS || 0);
+// … and for this driver now: on the last life with no charge in hand, a driver whose supply is being eased needs far fewer
+// (GAME.nitroRescue of them at the full easing), so the charge that shakes the pursuit car off is soon picked up
+export const needOf = (g) => nitroNeed(lvOf(g), g.ezS || 0) * ((g.ezS || 0) > 0 && g.lives < 2 && g.nstock < 1 ? 1 - (1 - GAME.nitroRescue) * g.ezS : 1);
 export const gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
 // The road speed at run distance d. The car accelerates all the way: through the gears (GAME.gears[i] is the speed at which
 // gear i engages, at GAME.gearAt[i]) and, in top gear, on towards its top speed.
@@ -649,7 +652,7 @@ export function stepGame(g, inp, out) {
     out.push({ k: 'cell' });
     // every cell charges the nitro a little (not while a burst is burning, and not once the stock is full)
     if (!inp.nitro && g.nstock < G.nitroMax) {
-      g.nch += 1 / nitroNeed(lv, ezS);
+      g.nch += 1 / needOf(g);
       if (g.nch >= 1 - 1e-9) { g.nstock++; g.charges++; g.nch = g.nstock < G.nitroMax ? Math.max(0, g.nch - 1) : 0; out.push({ k: 'charge', n: g.nstock, l: g.lives, h: healLeft(g) }); }
     }
   }

@@ -139,6 +139,12 @@ let crashT;
     ok('bursts fired with no life lost count too: the next one that is needed gives it back', wf === 0 && b4 === 'shake' && full.g.lives === 2);
     const top = run(L3); top.g.lives = 1; const c1 = top.burst(); top.g.lives = 1; const c2 = top.burst(), c3 = top.burst(), c4 = top.burst();
     ok(`from level ${L3} it is every third burst`, c1 === 'shake' && c2 === 'noheal' && c3 === 'noheal' && c4 === 'shake' && top.g.lives === 2, `${c1} · ${c2} · ${c3} · ${c4}`);
+    // on the last life with no charge in hand, a driver whose supply is eased needs far fewer cells for the next charge
+    { const { needOf } = await import('../js/game.js');
+      const need = (ezS, lives, stock = 0) => { const r = run(0); r.g.ezS = ezS; r.g.lives = lives; r.g.nstock = stock; return needOf(r.g); }, n0 = nitroNeed(0, 1), h0 = nitroNeed(0, 0.5);
+      ok('on the last life with no nitro, an eased driver needs only a share of the cells', Math.abs(need(1, 1) - n0 * GAME.nitroRescue) < 1e-9 && need(1, 1) < n0 / 2, `${need(1, 1)} cells against ${n0}`);
+      ok('at half the easing, half of that cut', Math.abs(need(0.5, 1) - h0 * (1 - (1 - GAME.nitroRescue) / 2)) < 1e-9, `${need(0.5, 1)} against ${h0}`);
+      ok('never without the easing, with both lives, with a charge in hand, or with the supply made scarce', need(0, 1) === nitroNeed(0, 0) && need(1, 2) === n0 && need(1, 1, 1) === n0 && need(-1, 1) === nitroNeed(0, -1), `${need(0, 1)} ${need(1, 2)} ${need(1, 1, 1)} ${need(-1, 1)}`); }
     const cool = run(GAME.coolLv); cool.g.gd = GAME.starAt[4] + 10; cool.step(240); const s0 = cool.g.star; const k = [cool.burst(), cool.burst(), cool.burst(), cool.burst()].join(',');
     ok(`from level ${GAME.coolLv} the bursts no longer cool the heat`, s0 === 5 && cool.g.star === 5 && !k.includes('nuse') && !k.includes('clear'), `${s0}★ → ${cool.g.star}★ after four bursts`); }
   // the threat level: one more every lvEvery seconds, never down; from starFloorLv it keeps the stars from falling to one

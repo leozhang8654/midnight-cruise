@@ -76,7 +76,10 @@ export const GAME = {
   // nitro: charged by the energy cells you pick up. nitroCells of them fill one charge (more as the threat level rises, see nitroLv); up
   // to nitroMax charges are kept; a run starts with nitroStart of a charge; it does not charge while a burst is burning. One burst is
   // ×2 speed for 5.6 s and smashes traffic. (nitroFree: free cruise has no cells, a charge comes back after this many seconds)
-  nitroBoost: 1.0,  nitroTail: 0.55, nitroGrace: 1.0, nitroMax: 3, nitroCells: 100, nitroStart: 0.3, nitroFree: 7,
+  // nitroRescue: a driver the road is being eased for (the supply part of the easing, see js/game.js) who is on the last life with
+  // no charge to shake the pursuit car off needs only this share of the cells for the next charge (at the full easing; in
+  // between at less of it; never without it).
+  nitroBoost: 1.0,  nitroTail: 0.55, nitroGrace: 1.0, nitroMax: 3, nitroCells: 100, nitroStart: 0.3, nitroFree: 7, nitroRescue: 0.1,
   aheadT: 6.6, fairAhead: 6.8,                   // traffic is laid out 6.6 s of closing ahead (at least `ahead`); the police and the traffic plan on all of it
   ahead: 340, firstRow: 175, despawn: 30,        // spawn distance ahead of the car, first row of a run (reached about 6 s in), cull distance behind
   rowGap: [1.1, 0.85],                            // seconds between rows at the closing speed (first gear → top gear). A little more room than before: the traffic now moves about in it

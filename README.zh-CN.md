@@ -4,7 +4,7 @@
 
 **1986 年的霓虹城，一场伴着合成器配乐的午夜公路追逐。**
 
-**[在 itch.io 免费游玩](https://leo8654.itch.io/midnight-cruise)** · [GitHub Pages 直达](https://leozhang8654.github.io/midnight-cruise/) · [English](README.md)
+**[免费游玩最新版](https://leozhang8654.github.io/midnight-cruise/)** · [itch.io 页面（较早的版本）](https://leo8654.itch.io/midnight-cruise) · [English](README.md)
 
 单人游戏 · 浏览器即开即玩 · 支持键盘、鼠标和触屏
 
@@ -46,7 +46,7 @@ Sunset、Blue Hour、Afterglow、Lagoon 四种色调可手动切换，也可以�
 
 ## 开始驾驶
 
-在 itch.io 点击 **Run game**，再点击 **START DRIVE**。车辆自动加速，无需踩油门，也没有刹车。
+打开游戏（在 itch.io 上先点击 **Run game**），再点击 **START DRIVE**。车辆自动加速，无需踩油门，也没有刹车。
 
 | 操作 | 键盘 | 鼠标 / 触屏 |
 |---|---|---|

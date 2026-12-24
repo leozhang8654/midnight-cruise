@@ -4,7 +4,7 @@
 
 **A midnight police chase through Neon City, set to an original synthwave soundtrack.**
 
-**[Play free on itch.io](https://leo8654.itch.io/midnight-cruise)** · [Play on GitHub Pages](https://leozhang8654.github.io/midnight-cruise/) · [简体中文](README.zh-CN.md)
+**[Play the latest version free](https://leozhang8654.github.io/midnight-cruise/)** · [itch.io page (an earlier build)](https://leo8654.itch.io/midnight-cruise) · [简体中文](README.zh-CN.md)
 
 Single player · Plays in your browser · Keyboard, mouse or touch
 
@@ -44,7 +44,7 @@ Choose **Sunset, Blue Hour, Afterglow or Lagoon**, or let the palette change as 
 
 ## Take the wheel
 
-Click **Run game** on itch.io, then **START DRIVE**. The car handles acceleration; there is no brake.
+Open the game (on itch.io, click **Run game** first), then **START DRIVE**. The car handles acceleration; there is no brake.
 
 | Action | Keyboard | Mouse / touch |
 |---|---|---|
