@@ -40,12 +40,12 @@ export class Monitor {
     if (this.dda) {
       // dynamic difficulty is on: what it has actually set
       const d = this.dda;
-      row('动态难度', d.kind === '2' ? '开启 · 强化学习 (?dda=2)' : '开启 (?dda=1)');
+      row('动态难度', d.kind === '2' ? '开启 · 强化学习' : '开启 · 规则 (?dda=1)');
       row('升级速度', `×${d.rate.toFixed(2)}${d.brake ? '  (连续被撞，减半)' : ''}`);
       row('道路放松', `${Math.round(d.ease * 100)}%`);
       // (the learned controller sets the four parts of the easing apart; the supply can also be made scarce)
       if (d.ez) { const pc = (v) => `${Math.round(v * 100)}%`; row('　看清时间 / 车距 / 警察', `${pc(d.ez[0])} / ${pc(d.ez[1])} / ${pc(d.ez[2])}`); row('　补给', d.ez[3] < 0 ? `收紧 ${pc(-d.ez[3])}` : d.ez[3] > 0 ? `放宽 ${pc(d.ez[3])}` : '正常'); }
-    } else row('动态难度', '关闭 (只观察)');
+    } else row('动态难度', '关闭 (只观察，?dda=0)');
     row('调整趋势', s.holding ? '‖ 暂停升级' : s.trend > 0 ? '↑ 逐渐提高' : s.trend < 0 ? '↓ 放慢' : '= 维持');
     row('下次评估', s.nextDecide === null ? '—' : `${s.nextDecide.toFixed(1)} s`);
     L.push('──────────────────────────────');

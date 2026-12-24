@@ -16,7 +16,7 @@ import { GAME } from './cue.js';
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
 export const GAME_REV = 51;        // the game's revision (bump with each gameplay revision)
-export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s). With dynamic difficulty on, the run reports MC.dda.ver instead:
+export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s: ?dda=0). With dynamic difficulty on, the run reports MC.dda.ver instead:
                                    // 1 = the rule-based controller (js/dda.js), 2 and up = the learned one (js/dda-rl.js), which also names its
                                    // network in MC.dda.policy
 
