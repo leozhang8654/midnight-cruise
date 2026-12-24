@@ -38,6 +38,8 @@ import { RL, HEADS, OFF, NQ, NK, best, split, join, keepLv, keepMix, keepStart }
 // (--hidden 128,128,128: the widths of the layers in between. The worker threads are handed the same command line.)
 const ARGV = (n, d) => { const i = process.argv.indexOf('--' + n); return i >= 0 ? process.argv[i + 1] : d; };
 export const SIZES = [RL.N_OBS, ...String(ARGV('hidden', '48,48')).split(',').map(Number), NQ + 1];       // outputs: each setting of each knob (better or worse than average) + how good the situation is
+// (each worker tidies up before it holds this much: twenty of them left to themselves took 90 GB between them)
+const WORKER = { argv: process.argv.slice(2), resourceLimits: { maxOldGenerationSizeMb: 3072, maxYoungGenerationSizeMb: 64 } };
 export const V_SCALE = 10;                         // (the situation's worth is learned in tens)
 const here = dirname(fileURLToPath(import.meta.url));
 // the exam during training: named drivers on roads kept for it (neither the training roads nor the bench's)
@@ -108,7 +110,7 @@ if (!isMainThread) {
     const o1 = q(a.x), b0 = top(o1, f.lastC), second = (b) => { const f2 = wide ? f.fork() : f, s2 = hold(f2, b, D2); return s2.x ? s2.G + s2.disc * drive(f2, s2.x, T2) : s2.G; };
     if (!wide) return a.G + a.disc * second(b0);
     const ks = [b0, ...around(b0).map((b) => [adv(o1, b) + TAU * gumbel(rnd), b]).sort((u, v) => v[0] - u[0]).slice(0, WIDE - 1).map((u) => u[1])], g = ks.map(second);
-    out.push({ x: a.x, ks, g, abs: 1 });
+    out.push({ x: a.x, ks, g, rel: 1 });
     return a.G + a.disc * g[0];
   };
   // → the labelled decisions the search found: the one the run stands at (every setting tried, with how often: w) and those of the second level
@@ -119,7 +121,7 @@ if (!isMainThread) {
     // (kept for the next round: the best by what they showed so far, the network's own guess counted as one more showing)
     const keep = (m) => { alive = alive.slice().sort((a, b) => (b.pri + b.d) / (1 + b.n) - (a.pri + a.d) / (1 + a.n)).slice(0, m); };
     round(false); keep(M2); round(false); keep(M3); round(true); round(true); q0 /= world;
-    out.push({ x, ks: [k0, ...cand.map((c) => c.k)], g: [q0, ...cand.map((c) => q0 + c.d / c.n)], w: [world, ...cand.map((c) => c.n)], abs: 1 });
+    out.push({ x, ks: [k0, ...cand.map((c) => c.k)], g: [q0, ...cand.map((c) => q0 + c.d / c.n)], w: [world, ...cand.map((c) => c.n)], rel: 1 });
     return out;
   };
   const tagOf = (st) => (typeof st === 'string' ? st : st.learn || st.swap ? 'shift' : st.dare ? 'dare' : st.lapse >= 0.1 ? 'weak' : 'steady');
@@ -162,7 +164,7 @@ if (!isMainThread) {
       while (i < T && i < t + NSTEP && traj[i].r !== undefined) { G += disc * traj[i].r; disc *= REWARD.GAMMA; if (traj[i].end) { end = true; break; } i++; }
       if (i === t && !end) continue;
       if (!end) { if (i >= T) continue; G += disc * traj[i].w; }
-      samples.push({ x: traj[t].x, ks: [traj[t].k], g: [G], abs: 1, own: 1 });
+      samples.push({ x: traj[t].x, ks: [traj[t].k], g: [G], own: 1 });
     }
     const r = run.result();
     parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
@@ -188,26 +190,32 @@ if (!isMainThread) {
   // fit the network to the look-ahead results: a few handfuls drawn from everything kept
   const learn = (steps) => {
     if (buf.length < MIN_BUF) return null;
-    const grad = new Float64Array(net.p.length), d = new Float64Array(NQ + 1); let loss = 0;
+    const grad = new Float64Array(net.p.length), d = new Float64Array(NQ + 1); let loss = 0, seenA = 0;
     for (let s = 0; s < steps; s++) {
       grad.fill(0);
       for (let b = 0; b < BATCH; b++) {
-        const { x, ks, g, w, abs } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length; let m = 0; for (let i = 0; i < n; i++) m += g[i] / n;
+        const { x, ks, g, w, rel } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length;
         d.fill(0);
-        // (a decision labelled by the tree search or by the run itself: each setting's worth as it stands, the situation's
-        // worth and the settings' shares fitted together; a setting tried in more worlds weighs more)
-        if (abs) {
-          for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = o[NQ] * V_SCALE - g[i]; for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const hb = (w ? w[i] / 4 : 1) * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; d[NQ] += hb / V_SCALE; loss += Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / BATCH / n; }
+        // (a run's own lesson, one setting and what came of it: that tells what the situation is worth, and nothing about the
+        // setting. Fitted into the setting's share as well, as the first v9 did, a run that went badly marked down whatever
+        // was set at the time, which was mostly "as the rules have it": the network learned to turn every knob away from that.)
+        if (n === 1) {
+          const c = split(ks[0]); let e = o[NQ] * V_SCALE - g[0]; for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]];
+          d[NQ] = huber(e) / BATCH / V_SCALE;
           net.backward(acts, d, grad); continue;
         }
-        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const hb = huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / BATCH / n; }
-        d[NQ] = huber(o[NQ] - m / V_SCALE) / BATCH;
+        // (several settings tried at one decision on the same luck: each setting's share is fitted to how it did against the
+        // others; one tried in more worlds weighs more)
+        let m = 0, sw = 0; for (let i = 0; i < n; i++) { const wi = w ? w[i] : 1; m += wi * g[i]; sw += wi; } m /= sw;
+        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const wi = w ? w[i] / 4 : 1, hb = wi * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += wi * Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / n; }
+        seenA++;
+        if (!rel) d[NQ] = huber(o[NQ] - m / V_SCALE) / BATCH;      // (the fan's look-aheads also say what the situation is worth; the tree's are worth only against each other)
         net.backward(acts, d, grad);
       }
       opt.step(net.p, grad, 5, WD); updates++;
       for (let i = 0; i < slow.length; i++) slow[i] += EMA * (net.p[i] - slow[i]);
     }
-    return loss / steps;
+    return seenA ? loss / seenA : 0;      // (the settings' fit, per labelled decision)
   };
   // (--learner mlx: the fitting is done by tools/rl/learner_mlx.py on the Mac's GPU, in a process of its own: the same loss
   // and step as learn() above. The runs' lessons are passed to it as they come, and its network comes back after each lot.)
@@ -265,7 +273,7 @@ if (!isMainThread) {
     await new Promise((done) => {
       let left = nW;
       for (let w = 0; w < nW; w++) {
-        const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
+        const wk = new Worker(fileURLToPath(import.meta.url), WORKER), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
         wk.on('message', (r) => { got.push(r); feed(); }); wk.on('exit', () => { if (--left === 0) done(); }); wk.on('error', (e) => { console.error(e); process.exit(1); });
         feed();
       }
@@ -290,7 +298,7 @@ if (!isMainThread) {
     await new Promise((done) => {
       let left = nW;
       for (let w = 0; w < nW; w++) {
-        const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
+        const wk = new Worker(fileURLToPath(import.meta.url), WORKER), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
         wk.on('message', (r) => { got.push(r); feed(); }); wk.on('exit', () => { if (--left === 0) done(); }); wk.on('error', (e) => { console.error(e); process.exit(1); });
         feed();
       }
@@ -306,7 +314,7 @@ if (!isMainThread) {
   console.log(`training for ${minutes} min on ${nW} workers · look-ahead ${depth}+${tail} decisions deep at ${search * 100}% of decisions → ${out}`);
   await new Promise((done) => {
     for (let w = 0; w < nW; w++) {
-      const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }); live++;
+      const wk = new Worker(fileURLToPath(import.meta.url), WORKER); live++;
       const feed = () => {
         if (!stopping && !evalLeft.n && Date.now() >= nextEval) { nextEval = Date.now() + evalEvery * 60000; startEval(); }
         if (evalLeft.length) { const j = evalLeft.pop(); return wk.postMessage({ ...j, id: id++, params: evalLeft.params }); }

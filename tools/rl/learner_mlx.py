@@ -73,17 +73,24 @@ def flat(arrs):
     return out
 
 
-def loss_fn(model, x, idx, g, w):
-    # x [B, n] · idx [B, C, H] (which output each knob's choice is) · g, w [B, C] (w 0: no setting there)
+def loss_fn(model, x, idx, g, w, one):
+    # x [B, n] · idx [B, C, H] (which output each knob's choice is) · g, w [B, C] (w 0: no setting there) · one [B] (1: a
+    # run's own lesson, a single setting and what came of it)
     o = model(x)
-    v = o[:, NQ:NQ + 1] * A.vscale
-    # (as in train.mjs: the situation's worth learns a hundred times more gently than the settings' shares)
-    v = mx.stop_gradient(v) + (v - mx.stop_gradient(v)) / (A.vscale * A.vscale)
     adv = mx.take_along_axis(o[:, None, :], idx, axis=2).sum(axis=2)
-    e = v + adv - g
-    a = mx.abs(e)
-    h = mx.where(a <= A.hub, 0.5 * e * e, A.hub * (a - A.hub / 2))
-    return (h * w).sum() / x.shape[0]
+
+    def hub(e):
+        a = mx.abs(e)
+        return mx.where(a <= A.hub, 0.5 * e * e, A.hub * (a - A.hub / 2))
+    # several settings tried at one decision on the same luck: each setting's share against the others' (as in train.mjs)
+    m = (w * g).sum(axis=1, keepdims=True) / mx.maximum(w.sum(axis=1, keepdims=True), 1e-6)
+    la = (hub(adv - (g - m)) * w).sum(axis=1) / mx.maximum((w > 0).sum(axis=1), 1) * (1 - one)
+    # a run's own lesson: what the situation is worth, nothing about the setting (which is not to move for it)
+    v = o[:, NQ] * A.vscale
+    v = mx.stop_gradient(v) + (v - mx.stop_gradient(v)) / (A.vscale * A.vscale)
+    lv = hub(v + mx.stop_gradient(adv[:, 0]) - g[:, 0]) * one
+    n = mx.maximum((1 - one).sum(), 1.0)
+    return (la.sum() + lv.sum()) / x.shape[0], mx.stop_gradient(la.sum() / n)
 
 
 opt = optim.AdamW(learning_rate=A.lr, weight_decay=A.wd)
@@ -95,7 +102,7 @@ H = len(HEADS)
 
 
 def batch():
-    xs, ix, gs, ws = [], [], [], []
+    xs, ix, gs, ws, ones = [], [], [], [], []
     for _ in range(A.batch):
         s = buf[random.randrange(len(buf))]
         n = min(len(s['c']), A.cmax)
@@ -105,19 +112,20 @@ def batch():
         ix.append(c)
         gs.append(list(s['g'][:n]) + [0.0] * (A.cmax - n))
         ws.append([(w[i] / 4.0 if w else 1.0) for i in range(n)] + [0.0] * (A.cmax - n))
-    return mx.array(xs, dtype=mx.float32), mx.array(ix, dtype=mx.int32), mx.array(gs, dtype=mx.float32), mx.array(ws, dtype=mx.float32)
+        ones.append(1.0 if n == 1 else 0.0)
+    return mx.array(xs, dtype=mx.float32), mx.array(ix, dtype=mx.int32), mx.array(gs, dtype=mx.float32), mx.array(ws, dtype=mx.float32), mx.array(ones, dtype=mx.float32)
 
 
 def learn(k):
     global steps, slow
     tot = 0.0
     for _ in range(k):
-        x, idx, g, w = batch()
-        loss, grads = step_fn(net, x, idx, g, w)
+        x, idx, g, w, one = batch()
+        (loss, shown), grads = step_fn(net, x, idx, g, w, one)
         grads, _ = optim.clip_grad_norm(grads, 5.0)
         opt.update(net, grads)
-        mx.eval(net.parameters(), opt.state, loss)
-        tot += loss.item()
+        mx.eval(net.parameters(), opt.state, loss, shown)
+        tot += shown.item()
         steps += 1
         # (the slow-moving average of the network: what the runs and the exams are driven by)
         slow = parts() if slow is None else [a + A.ema * (b - a) for a, b in zip(slow, parts())]
