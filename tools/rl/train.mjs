@@ -19,6 +19,8 @@
 //
 //   node tools/rl/train.mjs --minutes 180                 train for three hours on all cores (writes tools/rl/out/)
 //   node tools/rl/train.mjs --minutes 180 --resume        carry on from tools/rl/out/ckpt.json
+//   node tools/rl/train.mjs --minutes 180 --init FILE     a new training that starts from the network in FILE (a ckpt.json, or
+//                                                         a policy as exported) and not from nothing: after a change of rules
 //   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR
 //   node tools/rl/train.mjs --sweep                       (also run at the end of a training) how far to trust the network over the rules
 //   node tools/rl/train.mjs --starts 0,2,3,4,5            the best network from each of these starting levels: where should a run start?
@@ -48,6 +50,9 @@ const FULL = (secs) => {
   if (!fullMemo.has(secs)) { let n = 0; for (const seed of [11, 12, 13]) { const run = new RefRun({ seed, style: 'expert' }); let k = 0; for (;;) { const d = run.toDecision(secs); if (d.done || d.cut) break; k++; run.set(1, 0); } n = Math.max(n, k); } fullMemo.set(secs, n); }
   return fullMemo.get(secs);
 };
+// the numbers of a network from any of the files this tool writes: a list of them, a ckpt.json, or a policy (whose last layer
+// has no "how good is the situation" row: that one starts at nothing)
+const flatOf = (c) => (Array.isArray(c) ? c : c.slow ?? c.params ?? c.layers.flatMap((L, l) => { const n = SIZES[l], m = SIZES[l + 1], w = new Array(n * m).fill(0), b = new Array(m).fill(0); L.w.forEach((v, i) => { w[i] = v; }); L.b.forEach((v, i) => { b[i] = v; }); return [...w, ...b]; }));
 const OLD_K = () => FULL(EVAL_SECS) / OLD_FULL(EVAL_SECS);          // new count / old count: a mark × this = the mark on the old count
 
 if (!isMainThread) {
@@ -104,7 +109,7 @@ if (!isMainThread) {
       if (roam) { roam--; run.act(roamK); } else run.act(top(o, run.lastC));
     }
     const r = run.result();
-    parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, R, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
+    parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
   });
 } else {
   RefRun = (await import('./run.mjs')).Run;
@@ -118,6 +123,7 @@ if (!isMainThread) {
   const slow = Float64Array.from(net.p);
   let buf = [], episodes = 0, labelled = 0, updates = 0, best = -Infinity, spent = 0, bufAt = 0, base = null;
   if (has('resume') && existsSync(`${out}/ckpt.json`)) { const c = JSON.parse(readFileSync(`${out}/ckpt.json`, 'utf8')); net.p.set(c.params); slow.set(c.slow ?? c.params); ({ episodes, labelled, updates, best, spent } = c); base = c.base ?? null; if (existsSync(`${out}/buffer.json`)) buf = JSON.parse(readFileSync(`${out}/buffer.json`, 'utf8')); console.log(`resumed: ${episodes} runs, ${labelled} look-aheads, ${Math.round(spent / 60)} min so far, ${buf.length} kept`); }
+  else if (val('init', '')) { const p = flatOf(JSON.parse(readFileSync(val('init', ''), 'utf8'))); net.p.set(p); slow.set(p); console.log(`starting from the network in ${val('init', '')}`); }
   const log = (o) => appendFileSync(`${out}/log.jsonl`, JSON.stringify(o) + '\n');
   // (the fit is to the AVERAGE of what the look-aheads found, a rare disaster included: a run that ends weighs ten steps and
   // more. Only an error beyond HUB is held back, so that one freak result cannot throw the network. With the hold at 1, as it
@@ -149,19 +155,19 @@ if (!isMainThread) {
   const trainJob = () => { const big = rnd() < 0.25, u = rnd(); return { kind: 'train', seed: 2000000 + Math.floor(rnd() * 2e9), lv: u < 0.33 ? 0 : u < 0.85 ? 1 + Math.floor(rnd() * 6) : 7 + Math.floor(rnd() * 8), first: rnd() < 0.25, secs: big ? 600 : 300, depth, tail, search: big ? search / 2 : search, eps, prior, ctl: 'net' }; };
   // (the first exam of a training is sat by the game as it is and by the rule-based controller too: the marks to beat)
   const startEval = () => { evalGot = []; evalLeft = []; for (const ctl of base ? ['net'] : ['net', 'fixed', 'rules']) for (const style of EVAL_STYLES) EVAL_SEEDS.forEach((seed, i) => evalLeft.push({ kind: 'eval', ctl, seed, style, keep: true, first: false, secs: EVAL_SECS, depth, tail, search: 0, eps: 0, prior })); evalLeft.n = evalLeft.length; evalLeft.params = Float64Array.from(slow); evalLeft.policy = policyOf(); };
-  const mean = (a, f) => a.reduce((s, r) => s + f(r), 0) / a.length, mark = (a) => +(100 * mean(a, (r) => r.R) / FULL(EVAL_SECS)).toFixed(1);
+  const mean = (a, f) => a.reduce((s, r) => s + f(r), 0) / a.length, mark = (a) => +(100 * mean(a, (r) => r.R) / FULL(EVAL_SECS)).toFixed(1), mark4 = (a) => +(100 * mean(a, (r) => r.R4) / FULL(EVAL_SECS)).toFixed(1);
   const table = (got) => { const by = {}; for (const r of got) (by[r.name] ||= []).push(r); return Object.fromEntries(Object.entries(by).map(([k, a]) => [k, { mark: mark(a), alive: +mean(a, (r) => (r.final === null ? 1 : 0)).toFixed(2), early: +mean(a, (r) => (r.firstOver !== null && r.firstOver < 45 ? 1 : 0)).toFixed(2), lv: +mean(a, (r) => r.lvEnd).toFixed(1), hits: +mean(a, (r) => r.hits).toFixed(1), moves: +mean(a, (r) => r.moves).toFixed(1), rate: +mean(a, (r) => r.rate).toFixed(2), ease: +mean(a, (r) => r.ease).toFixed(2), sup: +mean(a, (r) => r.sup).toFixed(2) }])); };
   const endEval = () => {
     const of = (c) => evalGot.filter((r) => r.ctl === c), mine = of('net'), score = mark(mine);
     if (!base) { base = { fixed: mark(of('fixed')), rules: mark(of('rules')), by: Object.fromEntries(Object.entries(table(of('rules'))).map(([k, v]) => [k, v.mark])) }; log({ kind: 'baseline', fixed: { score: base.fixed, styles: table(of('fixed')) }, rules: { score: base.rules, styles: table(of('rules')) } }); console.log(`\nthe marks to beat (out of 100): the game as it is ${base.fixed} · the rule-based controller ${base.rules}`); }
-    const row = { t: Math.round((spent + (Date.now() - t0) / 1000) / 60), episodes, labelled, updates, loss: lastLoss, score, old: +(score * OLD_K()).toFixed(1), fixed: base.fixed, rules: base.rules, styles: table(mine) };
+    const row = { t: Math.round((spent + (Date.now() - t0) / 1000) / 60), episodes, labelled, updates, loss: lastLoss, score, v4: mark4(mine), old: +(mark4(mine) * OLD_K()).toFixed(1), fixed: base.fixed, rules: base.rules, styles: table(mine) };
     writeFileSync(`${out}/policy-latest.json`, JSON.stringify(evalLeft.policy));
     // (kept as the best: the highest mark, less half of every mark by which a kind of driver falls more than FLOOR short of
     // what the rules give that kind: a network that does well on average by failing the weak is not the best)
     const short = base.by ? EVAL_STYLES.reduce((a, k) => a + Math.max(0, base.by[k] - FLOOR - row.styles[k].mark), 0) : 0, adj = +(score - short / 2).toFixed(1); row.adj = adj;
     if (adj > best) { best = adj; writeFileSync(`${out}/best.json`, JSON.stringify({ ...evalLeft.policy, score: row.score, minutes: row.t })); writeFileSync(`${out}/best-params.json`, JSON.stringify(Array.from(evalLeft.params))); }
     log(row);
-    console.log(`\n[${row.t} min] exam ${row.score} (${row.old} on the old count)${adj < score ? ` (counted as ${adj}: some drivers worse off than under the rules)` : ''} (best ${best.toFixed(1)}; as it is ${base.fixed}, rules ${base.rules}) · ` + Object.entries(row.styles).map(([k, s]) => `${k}: ${s.mark} alive ${s.alive} lv ${s.lv} hits ${s.hits} moves ${s.moves}`).join(' · '));
+    console.log(`\n[${row.t} min] exam ${row.score} (${row.v4} with the opening marked as before, ${row.old} on the old count too)${adj < score ? ` (counted as ${adj}: some drivers worse off than under the rules)` : ''} (best ${best.toFixed(1)}; as it is ${base.fixed}, rules ${base.rules}) · ` + Object.entries(row.styles).map(([k, s]) => `${k}: ${s.mark} alive ${s.alive} lv ${s.lv} hits ${s.hits} moves ${s.moves}`).join(' · '));
     evalLeft = []; evalGot = []; save(); writeFileSync(`${out}/buffer.json`, JSON.stringify(buf));
   };
   // After training: how far should the network be trusted over the rules? The best network sits one more exam, on roads of
@@ -173,7 +179,7 @@ if (!isMainThread) {
   const sweep = async () => {
     const src = val('params', `${out}/best-params.json`), own = !has('params');
     if (!existsSync(src)) return;
-    const raw = JSON.parse(readFileSync(src, 'utf8')), params = Float64Array.from(Array.isArray(raw) ? raw : raw.slow ?? raw.params), jobs = [], got = [];
+    const raw = JSON.parse(readFileSync(src, 'utf8')), params = Float64Array.from(flatOf(raw)), jobs = [], got = [];
     for (const c of [-1, ...PRIORS]) for (const style of EVAL_STYLES) SWEEP_SEEDS.forEach((seed, i) => jobs.push({ kind: 'sweep', ctl: c < 0 ? 'rules' : 'net', prior: c, seed, style, keep: true, first: false, secs: EVAL_SECS, depth, tail, search: 0, eps: 0 }));
     const n = jobs.length;
     await new Promise((done) => {
@@ -185,15 +191,15 @@ if (!isMainThread) {
       }
     });
     if (got.length !== n) return;
-    const of = (c) => got.filter((r) => (c < 0 ? r.ctl === 'rules' : r.ctl === 'net' && r.prior === c)), rules = { score: mark(of(-1)), styles: table(of(-1)) };
-    const rows = PRIORS.map((c) => ({ c, score: mark(of(c)), styles: table(of(c)) })), safe = rows.filter((r) => EVAL_STYLES.every((k) => r.styles[k].mark >= rules.styles[k].mark - SLACK));
+    const of = (c) => got.filter((r) => (c < 0 ? r.ctl === 'rules' : r.ctl === 'net' && r.prior === c)), rules = { score: mark(of(-1)), v4: mark4(of(-1)), styles: table(of(-1)) };
+    const rows = PRIORS.map((c) => ({ c, score: mark(of(c)), v4: mark4(of(c)), styles: table(of(c)) })), safe = rows.filter((r) => EVAL_STYLES.every((k) => r.styles[k].mark >= rules.styles[k].mark - SLACK));
     const pick = (safe.length ? safe : rows).reduce((a, b) => (b.score >= a.score ? b : a));      // (a tie goes to the larger margin)
     log({ kind: 'prior', src: own ? 'best' : src, seeds: SWEEP_SEEDS.length, rules, rows, pick: pick.c, safe: safe.map((r) => r.c) });
-    console.log(`\ntrusting the network over the rules, on ${n / (PRIORS.length + 1)} roads kept for this (rules: ${rules.score} · ` + EVAL_STYLES.map((k) => `${k} ${rules.styles[k].mark} alive ${rules.styles[k].alive}`).join(' · ') + ')');
-    for (const r of rows) console.log(`  margin ${r.c}: ${r.score} · ` + EVAL_STYLES.map((k) => `${k} ${r.styles[k].mark} alive ${r.styles[k].alive}`).join(' · ') + (safe.includes(r) ? '' : '   (worse than the rules for some)'));
+    console.log(`\ntrusting the network over the rules, on ${n / (PRIORS.length + 1)} roads kept for this (rules: ${rules.score}, ${rules.v4} with the opening marked as before · ` + EVAL_STYLES.map((k) => `${k} ${rules.styles[k].mark} alive ${rules.styles[k].alive}`).join(' · ') + ')');
+    for (const r of rows) console.log(`  margin ${r.c}: ${r.score} (${r.v4} with the opening marked as before) · ` + EVAL_STYLES.map((k) => `${k} ${r.styles[k].mark} alive ${r.styles[k].alive}`).join(' · ') + (safe.includes(r) ? '' : '   (worse than the rules for some)'));
     if (!own) return console.log(`  would take: margin ${pick.c} (${pick.score} against the rules' ${rules.score}); ${src} examined, best.json left as it is`);
-    const b = JSON.parse(readFileSync(`${out}/best.json`, 'utf8')); b.prior = pick.c; b.sweep = { score: pick.score, rules: rules.score }; writeFileSync(`${out}/best.json`, JSON.stringify(b));
-    console.log(`  taken: margin ${pick.c} (${pick.score} against the rules' ${rules.score}) → ${out}/best.json`);
+    const b = JSON.parse(readFileSync(`${out}/best.json`, 'utf8')); b.prior = pick.c; b.sweep = { score: pick.score, rules: rules.score, v4: pick.v4, rules4: rules.v4 }; writeFileSync(`${out}/best.json`, JSON.stringify(b));
+    console.log(`  taken: margin ${pick.c} (${pick.score} against the rules' ${rules.score}; with the opening marked as before ${pick.v4} against ${rules.v4}, on the old count too ${(pick.v4 * OLD_K()).toFixed(1)} against ${(rules.v4 * OLD_K()).toFixed(1)}) → ${out}/best.json`);
   };
   // Where should a run start? The same roads and drivers from each of the levels given, with the network at the knobs
   // (--prior: its margin), and the game as it is from level 0 for comparison: the mark, who lasts, and who is wiped out early

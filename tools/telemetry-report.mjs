@@ -13,9 +13,10 @@ let REWARD = { VER: 3, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, F
 // what one decision point is worth: h = the hits of late as hits a minute; inside the zone 1; too hard falls to 0; too easy falls
 // to `top`, which is how near the game already is to its hardest (0 … 1: the level against the cap, less the easing), so a
 // driver nobody can trouble any further is not marked down for it
+let ceilAt = () => GAME.lvCap;
 let zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(0, 1 - (h - b) / b); };
 try {
-  const m = await import('./rl/run.mjs'), { RL } = await import('../js/dda-rl.js');
+  const m = await import('./rl/run.mjs'), { RL, ceilAt: c } = await import('../js/dda-rl.js'); if (c) ceilAt = c;
   if (m.REWARD) REWARD = m.REWARD; if (m.zone) zone = m.zone; QUIET = RL.QUIET ?? QUIET; DECIDE = RL.DECIDE ?? DECIDE;
 } catch (_) { /* not merged yet: the copy above */ }
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
@@ -37,7 +38,7 @@ function judge(r) {
   for (let t = QUIET; t <= r.duration_s; t += DECIDE) {
     let h = 0; for (const x of hits) if (x <= t) h += Math.exp(-(t - x) / REWARD.TAU);
     h *= 60 / REWARD.TAU; steps++;
-    score += zone(h, Math.min(1, lvAt(t) / GAME.lvCap) * (1 - easeAt(t)));
+    score += zone(h, Math.min(1, lvAt(t) / (t < num(REWARD.OPEN) ? Math.max(1, Math.min(GAME.lvCap, ceilAt(t, r.start_lv || 0))) : GAME.lvCap)) * (1 - easeAt(t)));   // (the opening is held against the fastest climb allowed: REWARD.OPEN in tools/rl/run.mjs)
     if (h < REWARD.ZONE[0]) easy++; else if (h > REWARD.ZONE[1]) hard++; else inZone++;
   }
   score -= num(REWARD.OVER) * (r.rewinds || 0) + (r.end_cause === 'quit' ? 0 : num(REWARD.END));
