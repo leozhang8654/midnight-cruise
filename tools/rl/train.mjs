@@ -32,6 +32,8 @@ import { availableParallelism } from 'node:os';
 import { writeFileSync, readFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { MLP, Adam, rng32 } from './nn.mjs';
 import { RL, HEADS, OFF, NQ, NK, best, split, join, keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 
@@ -125,6 +127,10 @@ if (!isMainThread) {
     return out;
   };
   const tagOf = (st) => (typeof st === 'string' ? st : st.learn || st.swap ? 'shift' : st.dare ? 'dare' : st.lapse >= 0.1 ? 'weak' : 'steady');
+  // A look-ahead leaves copies of the run behind, and on a machine with a lot of memory the engine lets them lie until
+  // gigabytes have gathered in every worker (twenty workers: 90 GB). So each worker tidies up after every search itself.
+  let tidy = globalThis.gc || null;
+  if (!tidy) { try { v8.setFlagsFromString('--expose-gc'); tidy = vm.runInNewContext('gc'); } catch (_) { tidy = null; } }
   parentPort.on('message', (j) => {
     if (j === null) return process.exit(0);
     net.p.set(j.params); prior = j.prior || 0;
@@ -151,7 +157,7 @@ if (!isMainThread) {
       if (j.ctl === 'fixed') { run.set(run.rate, run.ez); continue; }
       if (j.ctl === 'rules') { run.act(0); continue; }                    // (choice 0: both knobs as the rules would set them)
       const o = q(d.x);
-      if (rnd() < j.search) { if (tree) samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); }
+      if (rnd() < j.search) { if (tree) samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); if (tidy) tidy(); }
       if (!roam && rnd() < j.eps) { roam = 3 + Math.floor(rnd() * 8); roamK = Math.floor(rnd() * NK); }
       const k = roam ? roamK : top(o, run.lastC); if (roam) roam--;
       if (tree) traj.push({ x: d.x, k, w: worth(o, run.lastC) });
@@ -167,7 +173,8 @@ if (!isMainThread) {
       samples.push({ x: traj[t].x, ks: [traj[t].k], g: [G], own: 1 });
     }
     const r = run.result();
-    parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
+    if (tidy) tidy();
+    parentPort.postMessage({ tidy: !!tidy, id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
   });
 } else {
   RefRun = (await import('./run.mjs')).Run;
@@ -219,7 +226,7 @@ if (!isMainThread) {
   };
   // (--learner mlx: the fitting is done by tools/rl/learner_mlx.py on the Mac's GPU, in a process of its own: the same loss
   // and step as learn() above. The runs' lessons are passed to it as they come, and its network comes back after each lot.)
-  let py = null;
+  let py = null, tidyOn = null;
   if (val('learner', 'js') === 'mlx' && !has('sweep') && !has('starts')) {
     if (teacher !== 'tree') throw new Error('--learner mlx goes with --teacher tree');
     py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -325,11 +332,11 @@ if (!isMainThread) {
         // (the training's minutes are minutes at work: if the machine slept or the training was paused, the clock is put back by that much)
         { const now = Date.now(), gap = now - lastMsg; lastMsg = now; if (gap > 120000) { t0 += gap; endAt += gap; nextEval += gap; lastLine += gap; console.log(`(paused for ${Math.round(gap / 60000)} min: not counted)`); } }
         if (r.kind === 'eval') { evalGot.push(r); if (evalGot.length === evalLeft.n) endEval(); return feed(); }
-        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r);
+        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r); tidyOn = r.tidy;
         for (const s of r.samples) { if (buf.length < BUF) buf.push(s); else { buf[bufAt] = s; bufAt = (bufAt + 1) % BUF; } }
         const l = teach(r.samples); if (l !== null) lastLoss = +l.toFixed(4);
         recent.push(100 * r.R / (OLD_FULL(r.secs) * OLD_K())); if (recent.length > 200) recent.shift();
-        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)}`); save(); }
+        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} · memory ${(process.memoryUsage().rss / 2 ** 30).toFixed(1)} GB${tidyOn === false ? ' (the workers cannot tidy up)' : ''}`); save(); }
         feed();
       });
       wk.on('exit', () => { if (--live === 0) done(); });
