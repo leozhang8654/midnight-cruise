@@ -4,6 +4,7 @@ import { PRESETS, IGN, GAME, drumPulse } from './cue.js';
 import { clamp, lerp, smooth, spring, ring, sat, easeOutCubic } from './util.js';
 import { CHAIN_NAME } from './director.js';
 import { startDist, baseAt, gearAtDist } from './game.js';
+import { GOALS, progress, setRecords, load as loadGoals, saveGoal, saveRecords } from './goals.js';
 
 const $ = (id) => document.getElementById(id);
 const CIRC = 282.74;
@@ -32,9 +33,14 @@ export class UI {
       chain: $('chain'), chN: $('ch-n'), chCap: $('ch-cap'), chPts: $('ch-pts'), chBar: $('ch-bar'), chHit: $('ch-hit'), chX: document.querySelector('.ch-x'),
       rsCard: $('rs-card'), rsRun: $('rs-run'), rsSub: $('rs-sub'), rsGrade: $('rs-grade'), rsLetter: $('rs-letter'), rsRank: $('rs-rank'), rsBest: $('rs-best'), rsNext: $('rs-next'),
       rsRows: [...$('rs-rows').children], rsStats: $('rs-stats'), rsTime: $('rs-time'), rsTake: $('rs-take'), rsNitro: $('rs-nitro'), ovBtns: document.querySelector('#over .ov-btns'),
+      retry: $('retry'), recs: [...document.querySelectorAll('#rs-stats em[data-rec]')],
+      homeGoal: $('home-goal'), hgCap: $('hg-cap'), hgText: $('hg-text'), goal: $('goal'), goalCap: $('goal-cap'), goalText: $('goal-text'),
+      rsGoal: $('rs-goal'), rgCap: $('rg-cap'), rgText: $('rg-text'), rgState: $('rg-state'), rgNext: $('rg-next'), pzGoal: $('pz-goal'), pgCap: $('pg-cap'), pgText: $('pg-text'), pgState: $('pg-state'),
     };
     this.best = 0; this.last = -1;      // best score (kept in this browser) and the last run's score, for the home screen
     try { this.best = +localStorage.getItem('mc86.best') || 0; } catch (_) { /* storage unavailable: best score lasts for this visit */ }
+    // goals and records (js/goals.js): how many goals are ticked off, the best single-run numbers, and the goal of the run being driven
+    { const g = loadGoals(); this.goalN = g.n; this.rec = g.rec; this.gr = null; this.noGoals = new URLSearchParams(location.search).get('free') === '1'; }
     // the level a run starts at (settings · DIFFICULTY), remembered in this browser; the start event carries it
     let lv0 = 0; try { lv0 = +localStorage.getItem('mc86.lv') || 0; } catch (_) { /* not stored */ }
     app.startLv = Math.max(0, Math.min(GAME.lvCap, lv0 | 0));
@@ -67,6 +73,7 @@ export class UI {
     E.home.addEventListener('click', () => this.home());
     E.home2.addEventListener('click', () => this.home());
     E.revive.addEventListener('click', () => this.revive());
+    E.retry.addEventListener('click', () => this.retry());
     E.over.addEventListener('pointerdown', (e) => { if (!e.target.closest('button')) this.rsSkip = this.rs; });      // a tap on the results skips the count
     E.play.addEventListener('click', () => { const on = this.app.tl.musicAt(this.app.now()).on; this.ev('music', { on: !on }); this.sfx('clunk'); });
     E.mute.addEventListener('click', () => { const m = !this.app.audio.muted; this.app.audio.setMuted(m); this.ev('mute', { on: m }); this.sfx('click'); E.mute.setAttribute('aria-pressed', String(m)); E.mute.setAttribute('aria-label', m ? 'Unmute' : 'Mute'); });
@@ -107,18 +114,19 @@ export class UI {
       const ph = this.phase();
       if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); this.lane(-1); }
       else if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); this.lane(1); }
-      else if (k === 't' || k === 'T' || k === 'ArrowUp' || k === 'w' || k === 'W') { e.preventDefault(); this.turbo(); }
+      else if (k === 't' || k === 'T' || k === 'ArrowUp' || k === 'w' || k === 'W' || k === 'Shift') { e.preventDefault(); this.turbo(); }
       else if (k === 'o' || k === 'O') this.settings(E.deck.hidden);
       else if (k === 'Escape' && !E.deck.hidden) this.settings(false);
       else if (k === 'p' || k === 'P') { if (!E.deck.hidden) this.settings(false); else this.pause(!this.isPaused()); }
       else if (k === 'Escape') { if (ph === 'ign' || ph === 'rewind') this.skip(); else this.pause(!this.isPaused()); }
       else if (k === 's' || k === 'S') this.skip();
       else if (k === 'r' || k === 'R') { if (this.overState()) this.revive(); else if (this.isPaused()) this.restart(); }
+      else if (k === 'n' || k === 'N') this.retry();
       else if (k === 'h' || k === 'H') this.home();
       else if (k === 'm' || k === 'M') E.mute.click();
       else if (k === 'Enter' && !interactive(document.activeElement)) {
         const st = this.overState();
-        if (ph === 'idle' || ph === 'home') this.app.start(); else if (this.isPaused()) this.pause(false); else if (st) { if (st.tapes > 0) this.revive(); else this.home(); }
+        if (ph === 'idle' || ph === 'home') this.app.start(); else if (this.isPaused()) this.pause(false); else if (st) { if (st.tapes > 0) this.revive(); else this.retry(); }
       }
       else if (/^[1-4]$/.test(k) && ph !== 'idle' && ph !== 'home') E.presets[+k - 1].click();
     });
@@ -187,8 +195,10 @@ export class UI {
   }
   // back to the home screen — from the pause menu, or after a crash (a new run always starts from there)
   home() { const st = this.menu(); if (!st) return; this.commit(st); this.ev('home'); this.sfx('clunk'); }
-  // a new run right away — from the pause menu only
-  restart() { const st = this.menu(); if (!st || st.over) return; this.commit(st); this.ev('restart'); this.sfx('clunk'); }
+  // a new run right away, from the pause menu or (retry) from the results screen. The intro has been seen: the tape only winds on
+  // (a skip sent with the restart, as if SKIP INTRO had been pressed at once)
+  restart() { const st = this.menu(); if (!st || st.over) return; this.commit(st); this.ev('restart'); this.ev('skip'); this.sfx('clunk'); }
+  retry() { const st = this.overState(); if (!st) return; this.commit(st); this.ev('restart'); this.ev('skip'); this.sfx('clunk'); }
   skip() { const ph = this.phase(); if (ph === 'ign' || ph === 'rewind') this.ev('skip'); }      // the intro opens every start; this cuts it short
   revive() { const st = this.overState(); if (st && st.tapes > 0) this.ev('revive'); }
   // Sounds for what the simulation just derived (close calls, crashes …). Only the picture's timeline announces:
@@ -214,7 +224,7 @@ export class UI {
       else if (k === 'wreck') { this.sfx('wreck', { pan: r2(pan(e.lane)) }); this.buzz(90); }
       else if (k === 'shake') this.sfx('chime');
       else if (k === 'swipe') { this.sfx('swipe', { pan: r2(Math.max(-1, Math.min(1, -e.dir * 0.8))) }); this.buzz(50); }
-      else if (k === 'over') { this.sfx(e.kind === 2 ? 'bust' : 'crashfx'); this.buzz([140, 40, 80]); const sc = Math.floor(this.app.tl.stateAt(T).g.score); this.el.live.textContent = `${e.kind === 2 ? 'Busted.' : 'Crashed.'} Final score ${fmt(sc)}, grade ${GRADES[gradeOf(sc)][0]}. Press R to rewind the tape, or H for the home screen.`; }
+      else if (k === 'over') { this.sfx(e.kind === 2 ? 'bust' : 'crashfx'); this.buzz([140, 40, 80]); const sc = Math.floor(this.app.tl.stateAt(T).g.score); this.el.live.textContent = `${e.kind === 2 ? 'Busted.' : 'Crashed.'} Final score ${fmt(sc)}, grade ${GRADES[gradeOf(sc)][0]}. Press R to rewind the tape, N for a new run, or H for the home screen.`; }
       else if (k === 'gear') this.sfx('gear');
       else if (k === 'go') this.sfx('whoosh');
       else if (k === 'star') { if (e.up) this.sfx('siren'); }
@@ -232,6 +242,21 @@ export class UI {
       else if (k === 'full') this.sfx('chime');
       else if (k === 'revive') this.sfx('rewindlong');
     }
+  }
+
+  // The goal of the run being driven (live only, like announce): each run takes the goal that is up when it starts; the moment the
+  // run reaches it, it is ticked off for good and the next run gets the next one.
+  goals(T) {
+    const tl = this.app.tl, st = tl.stateAt(T);
+    if (this.noGoals || tl.phaseAt(T).phase !== 'cruise' || !st.run || !st.g || st.g.free) return;
+    if (!this.gr || this.gr.run !== st.run) this.gr = { run: st.run, i: this.goalN < GOALS.length ? this.goalN : -1, done: false, doneT: -1e9, rec: { ...this.rec } };
+    const R = this.gr, g = st.g;
+    if (R.i < 0 || R.done || T < st.hold) return;
+    // (the same numbers the results screen shows: see `stats` in js/director.js)
+    const S = { passed: g.passed, cells: g.cells, near: g.near, bursts: g.bursts, chain: g.chainBest, time: g.gt, dodges: g.dodges, vmax: g.vmax, takedown: g.takedown, star: g.starMax };
+    if (!progress(GOALS[R.i], S, Math.floor(g.score)).done) return;
+    R.done = true; R.doneT = T; this.goalN = R.i + 1; saveGoal(this.goalN);
+    if (!st.over) { this.sfx('chime'); this.el.live.textContent = `Goal complete: ${GOALS[R.i].text.toLowerCase()}.`; }
   }
 
   // a short buzz on phones that have one (Android; iOS has none), for the hits
@@ -280,6 +305,7 @@ export class UI {
     E.rsBest.style.opacity = (sat(bu / 0.2) * blink).toFixed(2);
     E.rsNext.style.opacity = sat((u - RS.best - 0.25) / 0.3).toFixed(2);
     E.rsStats.style.opacity = sat((u - 0.5) / 0.4).toFixed(2);
+    E.rsGoal.style.opacity = sat((u - RS.best - 0.1) / 0.3).toFixed(2);
   }
 
   turbo() {
@@ -308,6 +334,8 @@ export class UI {
     const st = s.phase === 'ign' ? Math.max(0, 1 - s.it / 0.25) : +U.start;
     set('startA', st.toFixed(3), () => { E.startWrap.style.opacity = st; E.startWrap.style.visibility = st > 0 ? 'visible' : 'hidden'; E.startWrap.style.pointerEvents = st > 0.6 ? 'auto' : 'none'; E.startWrap.style.transform = `translate(-50%, calc(-50% + ${(1 - st) * 14}px)) scale(${1 + (1 - st) * 0.06})`; });
     set('homeS', U.home && this.last >= 0 ? this.last + '|' + this.best : '', (v) => { E.homeScore.hidden = !v; if (v) { E.hsLast.textContent = this.last.toLocaleString('en-US'); E.hsBest.textContent = this.best.toLocaleString('en-US'); } });
+    { const n = this.goalN, gl = GOALS[n];
+      set('homeG', !this.noGoals && st > 0 ? String(n) : '', (v) => { E.homeGoal.hidden = !v; if (v) { E.hgCap.textContent = gl ? `GOAL ${n + 1}/${GOALS.length}` : 'GOALS'; E.hgText.textContent = gl ? gl.text : `ALL ${GOALS.length} COMPLETE`; } }); }
     set('homeF', U.home && st > 0.9 ? 1 : 0, (v) => { if (v) { try { E.start.focus({ preventScroll: true }); } catch (_) { /* focus is a convenience */ } } });
     set('skip', U.skip, (v) => E.skip.classList.toggle('on', !!v));
     // the opening: letterbox bars slide in and out, lines are typed over the picture
@@ -404,7 +432,7 @@ export class UI {
     }
     // a hit knocks the whole display: the HUD, the callouts and the drive bar jump with the camera (the `translate` property, so their own transforms stand)
     { const j = on && s.ui.jolt ? s.ui.jolt : null, lim = (v) => Math.max(-16, Math.min(16, Math.round(v * innerHeight * 0.3))), jx = j ? lim(j[0]) : 0, jy = j ? lim(-j[1]) : 0;
-      set('jolt', jx + '|' + jy, () => { const v = jx || jy ? `${jx}px ${jy}px` : ''; for (const el of [E.ghud, E.gpops, E.drivebar, E.energy, E.chain]) el.style.translate = v; }); }
+      set('jolt', jx + '|' + jy, () => { const v = jx || jy ? `${jx}px ${jy}px` : ''; for (const el of [E.ghud, E.gpops, E.drivebar, E.energy, E.chain, E.goal]) el.style.translate = v; }); }
     // energy: the cells picked up this run. Each one makes the number jump and glow; the bar under it fills towards the next spare tape
     set('enOn', on && !Gm.over ? 1 : 0, (v) => { E.energy.style.visibility = v ? 'visible' : 'hidden'; });
     set('enA', on && s.phase === 'cruise' ? smooth((s.ct - 1.25) / 0.4).toFixed(2) : '1', (v) => { E.energy.style.opacity = v; });      // (it comes in once the title has left that corner)
@@ -444,6 +472,25 @@ export class UI {
           if (v) { E.chHit.textContent = (hv.pol ? 'TAKEDOWN +' : '+') + fmt(hv.pts); E.chHit.style.transform = `translateY(${(hv.age * 22).toFixed(1)}px) scale(${(1 + 0.4 * Math.exp(-hv.age / 0.08)).toFixed(3)})`; }
         });
       }
+    }
+    // the run's goal: named as the run opens (once the title has left), and again, ticked, the moment it is reached
+    {
+      const R = on && !Gm.over && !Gm.rew && !Gm.paused && this.gr && this.gr.run === Gm.run && this.gr.i >= 0 ? this.gr : null, gl = R ? GOALS[R.i] : null;
+      const du = R && R.done ? T - R.doneT : -1, hit = du >= 0 && du < 3.4;
+      const a = !R || s.phase !== 'cruise' ? 0 : hit ? Math.min(1, du / 0.1) * (1 - smooth((du - 2.8) / 0.6)) : R.done ? 0 : smooth((s.ct - 3.2) / 0.4) * (1 - smooth((s.ct - 8.2) / 0.7));
+      // (it sits under the ENERGY panel, clear of the callouts in the middle: placed there when it comes up)
+      set('goalOn', a > 0.01 ? 1 : 0, (v) => { if (v) { const r = E.energy.getBoundingClientRect(); E.goal.style.left = Math.round(r.left) + 'px'; E.goal.style.top = Math.round(r.bottom + 8) + 'px'; } });
+      set('goalA', a.toFixed(2) + (hit ? 'd' : ''), () => {
+        E.goal.style.visibility = a > 0.01 ? 'visible' : 'hidden'; E.goal.style.opacity = a.toFixed(2); E.goal.dataset.done = hit ? '1' : '0';
+        if (a > 0.01) { E.goalCap.textContent = hit ? '✓ GOAL COMPLETE' : `GOAL ${R.i + 1}/${GOALS.length}`; E.goalText.textContent = gl.text; }
+      });
+      set('goalK', hit && !s.reduced ? Math.exp(-du / 0.09).toFixed(2) : '0', (v) => { E.goal.style.transform = +v > 0.01 ? `scale(${(1 + 0.3 * v).toFixed(3)})` : ''; });
+      // … and in the pause menu, with how far the run is
+      const P = on && Gm.paused && !Gm.over && this.gr && this.gr.run === Gm.run && this.gr.i >= 0 ? this.gr : null, pz = P ? progress(GOALS[P.i], Gm.stats, Gm.score) : null;
+      set('pzGoal', pz ? P.i + '|' + (P.done ? 'done' : pz.text) : '', (v) => {
+        E.pzGoal.hidden = !v; if (!v) return;
+        E.pgCap.textContent = `GOAL ${P.i + 1}/${GOALS.length}`; E.pgText.textContent = GOALS[P.i].text; E.pgState.textContent = P.done ? '✓ COMPLETE' : pz.text; E.pzGoal.dataset.done = P.done ? '1' : '0';
+      });
     }
     // callouts: the three most recent, newest on top; they rise and fade with their age
     set('popLow', on && s.phase === 'cruise' && s.ct < GAME.introT ? 1 : 0, (v) => E.gpops.classList.toggle('low', !!v));   // below the title while it leaves
@@ -502,10 +549,24 @@ export class UI {
       E.ovScore.dataset.v = fmt(score);
       E.ovSpeed.innerHTML = Math.round(S.vmax * GAME.mph) + '<small>MPH</small>'; E.rsTime.textContent = mmss; E.ovCombo.textContent = '×' + S.chain; E.rsTake.textContent = S.takedown; E.rsNitro.textContent = S.bursts;
       E.ovStar.textContent = '★'.repeat(S.star) + '☆'.repeat(5 - S.star);
+      // the records: under each number the best it has been in one run, or that this run is the new best (set against the records
+      // as they stood when the run started, so a rewound run is not called a record over itself)
+      { const R = this.gr && this.gr.run === Gm.run ? this.gr : null, { out, changed } = setRecords(R ? { ...R.rec } : { ...this.rec }, S);
+        if (setRecords(this.rec, S).changed || changed) saveRecords(this.rec);
+        ['mph', 'time', 'chain', 'takedown', 'bursts'].forEach((k, i) => { const o = out[k], el = E.recs[i]; el.textContent = o.isNew ? '★ NEW BEST' : o.best ? 'BEST ' + o.show(Math.max(o.best, this.rec[k] || 0)) : ''; el.parentNode.dataset.new = o.isNew ? '1' : '0'; });
+        // the goal of this run: reached, or how far it got; and what comes next
+        const gl = R && R.i >= 0 ? GOALS[R.i] : null, all = !gl && this.goalN >= GOALS.length && !this.noGoals;
+        E.rsGoal.hidden = !(gl || all);
+        if (gl) {
+          const p = progress(gl, S, score), done = R.done || p.done, nx = done ? GOALS[R.i + 1] : null;
+          E.rgCap.textContent = `GOAL ${R.i + 1}/${GOALS.length}`; E.rgText.textContent = gl.text; E.rgState.textContent = done ? '✓ COMPLETE' : p.text;
+          E.rgNext.textContent = done ? (nx ? 'NEXT · ' + nx.text : `ALL ${GOALS.length} COMPLETE`) : ''; E.rsGoal.dataset.done = done ? '1' : '0';
+        } else if (all) { E.rgCap.textContent = 'GOALS'; E.rgText.textContent = `ALL ${GOALS.length} COMPLETE`; E.rgState.textContent = '✓'; E.rgNext.textContent = ''; E.rsGoal.dataset.done = '1'; }
+      }
       const can = Gm.tapes > 0;
       E.ovTapes.textContent = Gm.tapes === 1 ? '1 TAPE' : Gm.tapes + ' TAPES'; E.revive.disabled = !can; E.ovRk.hidden = !can;
       this.rs = { key: v, t0: T - Gm.overU + GAME.overLock, rows, score, g, isNew };
-      try { (can ? E.revive : E.home).focus({ preventScroll: true }); } catch (_) { /* focus is a convenience */ }
+      try { (can ? E.revive : E.retry).focus({ preventScroll: true }); } catch (_) { /* focus is a convenience */ }
     });
     if (show && this.rs) this.results(Gm.overU - GAME.overLock, T, s.reduced);
     const pz = Gm && Gm.on && Gm.paused && !Gm.over ? 1 : 0;

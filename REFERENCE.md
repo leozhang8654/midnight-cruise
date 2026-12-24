@@ -32,12 +32,12 @@ The car drives flat out by itself and has no brake. You steer and fire nitro.
 | Action | Mouse / touch | Keyboard |
 |---|---|---|
 | Start (also enables audio) | **START DRIVE** | `Enter` / `Space` |
-| Skip the intro (it opens every start) | **SKIP INTRO** (top right) | `Esc` / `S` |
+| Skip the intro (it opens the first start of a visit) | **SKIP INTRO** (top right) | `Esc` / `S` |
 | Change lane (three lanes) | tap or click the left / right half of the scene | `←` `→` or `A` `D`, one lane per press |
-| Nitro, once the energy has charged it | **NITRO** (its ring fills as it charges; its pips are the charges in stock) | `↑` (forward); `W` and `T` also work |
+| Nitro, once the energy has charged it | **NITRO** (its ring fills as it charges; its pips are the charges in stock) | `↑` (forward) or `Shift`; `W` and `T` also work |
 | Pause | the pause key (top right) | `P` or `Esc` |
 | In the pause menu | **RESUME** · **RESTART** · **HOME** | `P` / `Enter` · `R` · `H` |
-| After a crash | **REWIND 3 S** (needs a spare tape) · **HOME** | `R` · `H` |
+| After a crash | **REWIND 3 S** (needs a spare tape) · **NEW RUN** · **HOME** | `R` · `N` · `H` (`Enter`: rewind, or a new run when no tape is left) |
 | On the home screen | **START DRIVE** | `Enter` / `Space` |
 | Settings (the NITE·DECK: music, volume, colours, difficulty) | gear key, top right; it pauses a run | `O` opens, `Esc` closes |
 | Music play / pause, mute, volume | settings panel | `M` toggles mute |
@@ -49,7 +49,7 @@ The cassette deck is the settings panel: it is off the screen until you press th
 
 ## The opening
 
-Every start from the home screen plays a 26-second film in six shots, cut on the bar lines of its score; the last shot is not cut away from but tilts up into the searchlight, and the title shot comes down out of the same white (**SKIP INTRO**, `S` or `Esc` cuts it to a 0.4 s fast-forward). It is letterboxed, and three lines are typed over it: where and when, then what the police radio says.
+The first start of a visit plays a 26-second film in six shots, cut on the bar lines of its score; the last shot is not cut away from but tilts up into the searchlight, and the title shot comes down out of the same white (**SKIP INTRO**, `S` or `Esc` cuts it to a 0.4 s fast-forward). It is letterboxed, and three lines are typed over it: where and when, then what the police radio says.
 
 | At | Shot | What happens |
 |---|---|---|
@@ -92,7 +92,7 @@ The score is thirteen bars in A minor at 120 BPM: a pedal bass, a ticking hat an
 - **Higher up, not every burst does.** From level 15 a burst gives the life back only if another burst has been fired since the last one that did (every second burst), from level 30 two others (every third). Bursts fired with both lives intact count, so using the nitro for speed and points never wastes the rescue. The NITRO button then carries a small heart, lit when the next burst will give the life back and dim when it will not, and the hint after a hit says how many it takes (TWO NITROS SHAKE THEM OFF).
 - After a hit nothing new attacks you for two and a half seconds, and a warning or a searchlight lock that was still running is called off: with two units on you, one mistake still costs one life.
 
-**After a crash** the tape is ejected and the results screen comes up (see below). It offers two things: **REWIND** spends a spare tape (every run starts with one; more are picked up on the road, see below). It runs the last three seconds backwards, road, traffic and all, and puts you back as you were then, lives included: usually on your last life, with the police on your tail, and 2 s of invulnerability to get clear. **HOME** goes back to the home screen. A new run always starts from the home screen, and every start opens the same way: the tape rewinds and the 26-second intro plays, into the run. **SKIP INTRO** cuts it to a 0.4 s fast-forward. **RESTART** in the pause menu opens the same way.
+**After a crash** the tape is ejected and the results screen comes up (see below). It offers two things: **REWIND** spends a spare tape (every run starts with one; more are picked up on the road, see below). It runs the last three seconds backwards, road, traffic and all, and puts you back as you were then, lives included: usually on your last life, with the police on your tail, and 2 s of invulnerability to get clear. **NEW RUN** starts the next run there and then: the tape rewinds and winds on, and about a second later you are driving. **HOME** goes back to the home screen. The 26-second intro plays only on the first start after the page is opened (**SKIP INTRO** cuts it to a 0.4 s fast-forward); a start from the home screen after that, **NEW RUN** and **RESTART** in the pause menu all go straight into the run.
 
 **Wanted level: five stars**
 
@@ -142,7 +142,9 @@ Heat from hits cools by one star every 12 s once 10 s pass without an incident, 
 
 **Spare tapes.** A run starts with one spare tape and the rack holds three (the three slots at the top of the screen). More are found on the road: a dark cassette unit hanging over a lane, with two turning reels ringed in cyan light, the rewind mark between them and a red strip of light under its louvred lid (a 3D model, `js/tape.js`), over a turning seal of light on the road and with a beam above it. Drive through it to take it. The first comes 30 seconds into the run, the second 60 seconds after the first is taken, and each one after that takes 1.6 times as long as the one before (96 s, 154 s, 246 s … at most 8 minutes); the wait does not run while the rack is full. Like the energy cells it rides with the traffic and slides to a clear lane when a vehicle comes over it. A tape you drive past comes round again 20 seconds later. A tape taken in the three seconds that a rewind undoes stays taken.
 
-**The results screen.** When the run ends the tape is ejected and the score is counted up, line by line: distance, traffic passed, close calls, nitro smashes (with the best chain), police dodged, energy and slipstream. The lines add up to the total exactly. Then the total lands, a grade is stamped on it (D below 15,000, C, B from 50,000, A from 120,000, S from 250,000, each with its name, from SUNDAY DRIVER to MIDNIGHT LEGEND), and it is set against your best score, with how far the next grade is. Six numbers sum the run up: top speed, time, best chain, police wrecked, nitro bursts fired and the wanted level reached. A tap or a click skips the count; REWIND and HOME work from the start.
+**The results screen.** When the run ends the tape is ejected and the score is counted up, line by line: distance, traffic passed, close calls, nitro smashes (with the best chain), police dodged, energy and slipstream. The lines add up to the total exactly. Then the total lands, a grade is stamped on it (D below 15,000, C, B from 50,000, A from 120,000, S from 250,000, each with its name, from SUNDAY DRIVER to MIDNIGHT LEGEND), and it is set against your best score, with how far the next grade is. Six numbers sum the run up: top speed, time, best chain, police wrecked, nitro bursts fired and the wanted level reached. A tap or a click skips the count; REWIND, NEW RUN and HOME work from the start.
+
+**Goals and records.** One goal is up at a time, from a ladder of twenty (`js/goals.js`): pass 30 vehicles, collect 40 energy … score 150,000. Each is for a single run. The home screen names it, the run names it again under the ENERGY panel as it opens, the pause menu shows how far the run is, and the moment the run reaches it, it is ticked off there (GOAL COMPLETE, with a chime) and the next run gets the next one. The results screen shows the goal with how far the run got, or that it is complete and what comes next. Under five of the six numbers there it also shows the record, the best that number has been in one run in this browser (top speed, time, best chain, police wrecked, nitro fired), or ★ NEW BEST when the run has beaten it. Goals and records only read the run's statistics: they change neither the game nor the score, and they are kept in this browser like the best score.
 
 **The road.** One highway into the city for the whole run, drawn on the neon grid: three grid cells are the three lanes, the bright rails are its edges, reflector posts stand on them (amber on the left, white on the right). It is not straight or flat. After the opening straight it sweeps left and right in long bends and rises and falls over crests, the whole grid bending with it; the camera looks into each bend, the car leans, and the sun and the city swing across the screen and come back: the road always returns to the line that leads to them. The bends are in the picture only; the game is still three lanes. On the horizon the megastructure towers, over the road a sign gantry every 2,400 units and a big billboard every 1,600, beside it roadside signs on posts. The four colour presets only change the mood, like the time of the evening; they switch every 40 s or 5,200 road units, whichever comes first.
 
@@ -364,6 +366,7 @@ js/neon.js            “Cruise” as an SVG path → luminous tube ribbon
 js/post.js            MSAA half-float pipeline, bloom pyramid, VHS finishing pass
 js/cinema.js          the opening film: six shots, each a pure function of time (lens, cars, lights)
 js/ui.js              inputs → timeline events, deterministic window physics, OSD
+js/goals.js           the ladder of goals and the personal records (read the run's statistics, kept in this browser)
 js/audio/synth.js     the synthesizer, sequencer, FX and mastering chain (pure JS DSP)
 js/audio/samples.js   the CC0 sample manifest
 js/audio/worklet.js   AudioWorklet host (worklet.bundle.js = generated, import-free build of it)

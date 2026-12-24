@@ -82,7 +82,9 @@ app.addEvent = (type, data = {}) => {
 const startLv = () => (app.startLv | 0) || (ddaKind === '2' && !ddaFirst ? RL.START : 0);
 app.start = () => {
   const ph = tl.phaseAt(now());
-  if (ph.phase === 'home') { if (ph.ht > 0.45) { if (ddaKind === '2') app.addEvent('diff', { lv: startLv() }); app.addEvent('start'); } return; }   // from the home screen: straight into a new run
+  // from the home screen: a new run. The intro played when the game was opened; from then on the tape only winds on (a skip sent
+  // with the start, as if SKIP INTRO had been pressed at once)
+  if (ph.phase === 'home') { if (ph.ht > 0.45) { if (ddaKind === '2') app.addEvent('diff', { lv: startLv() }); app.addEvent('start'); app.addEvent('skip'); } return; }
   if (ph.phase !== 'idle') return;
   // each visit gets its own traffic (the seed travels with the start event, so replays stay exact); ?seed= pins it,
   // ?free=1 is the plain cruise with no traffic
@@ -207,7 +209,7 @@ function frame(p) {
   syncClock(p);
   if (!frozen) ui.pump();
   const T = now();
-  if (!frozen) { ui.announce(T); ui.tally(T); }
+  if (!frozen) { ui.announce(T); ui.tally(T); ui.goals(T); }
   if (!frozen && telemetry && !telErr) { try { telemetry.sample(tl, T, dt); } catch (e) { telErr = true; console.warn('telemetry stopped', e); } }   // (before the skill observer, so a run that just ended is summarised whole)
   if (!frozen && !skillErr) { try { skill.sample(tl, T); if (dda) ddaStep(); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); ddaSafe(); } }   // (it must never take the game down)
   let s;
