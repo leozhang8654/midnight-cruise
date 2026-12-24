@@ -25,7 +25,7 @@
 //   node tools/rl/train.mjs --sweep                       (also run at the end of a training) how far to trust the network over the rules
 //   node tools/rl/train.mjs --starts 0,2,3,4,5            the best network from each of these starting levels: where should a run start?
 //   node tools/rl/export.mjs                              tools/rl/out/best.json → js/dda-policy.js
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { Worker, isMainThread, parentPort, threadId } from 'node:worker_threads';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { availableParallelism } from 'node:os';
@@ -131,6 +131,7 @@ if (!isMainThread) {
   // gigabytes have gathered in every worker (twenty workers: 90 GB). So each worker tidies up after every search itself.
   let tidy = globalThis.gc || null;
   if (!tidy) { try { v8.setFlagsFromString('--expose-gc'); tidy = vm.runInNewContext('gc'); } catch (_) { tidy = null; } }
+  const memOf = () => { const m = process.memoryUsage(); return [threadId, m.heapUsed, m.heapTotal, m.arrayBuffers, m.external]; };   // (what this worker itself holds)
   parentPort.on('message', (j) => {
     if (j === null) return process.exit(0);
     net.p.set(j.params); prior = j.prior || 0;
@@ -174,7 +175,7 @@ if (!isMainThread) {
     }
     const r = run.result();
     if (tidy) tidy();
-    parentPort.postMessage({ tidy: !!tidy, id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
+    parentPort.postMessage({ tidy: !!tidy, mem: memOf(), id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
   });
 } else {
   RefRun = (await import('./run.mjs')).Run;
@@ -226,7 +227,11 @@ if (!isMainThread) {
   };
   // (--learner mlx: the fitting is done by tools/rl/learner_mlx.py on the Mac's GPU, in a process of its own: the same loss
   // and step as learn() above. The runs' lessons are passed to it as they come, and its network comes back after each lot.)
-  let py = null, tidyOn = null;
+  let py = null, tidyOn = null; const held = new Map();
+  // The memory the system counts against the whole trainer, beside what the workers say they hold themselves (their
+  // heaps in use and reserved, and their buffers): on some systems the first also counts pages already given back.
+  const memLine = () => { const G = (v) => (v / 2 ** 30).toFixed(1), t = [0, 0, 0]; for (const m of held.values()) { t[0] += m[1]; t[1] += m[2]; t[2] += m[3]; }
+    return `${G(process.memoryUsage().rss)} GB counted (${held.size} workers hold: heaps ${G(t[0])} of ${G(t[1])} GB, buffers ${G(t[2])} GB)`; };
   if (val('learner', 'js') === 'mlx' && !has('sweep') && !has('starts')) {
     if (teacher !== 'tree') throw new Error('--learner mlx goes with --teacher tree');
     py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -332,11 +337,11 @@ if (!isMainThread) {
         // (the training's minutes are minutes at work: if the machine slept or the training was paused, the clock is put back by that much)
         { const now = Date.now(), gap = now - lastMsg; lastMsg = now; if (gap > 120000) { t0 += gap; endAt += gap; nextEval += gap; lastLine += gap; console.log(`(paused for ${Math.round(gap / 60000)} min: not counted)`); } }
         if (r.kind === 'eval') { evalGot.push(r); if (evalGot.length === evalLeft.n) endEval(); return feed(); }
-        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r); tidyOn = r.tidy;
+        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r); tidyOn = r.tidy; if (r.mem) held.set(r.mem[0], r.mem);
         for (const s of r.samples) { if (buf.length < BUF) buf.push(s); else { buf[bufAt] = s; bufAt = (bufAt + 1) % BUF; } }
         const l = teach(r.samples); if (l !== null) lastLoss = +l.toFixed(4);
         recent.push(100 * r.R / (OLD_FULL(r.secs) * OLD_K())); if (recent.length > 200) recent.shift();
-        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} · memory ${(process.memoryUsage().rss / 2 ** 30).toFixed(1)} GB${tidyOn === false ? ' (the workers cannot tidy up)' : ''}`); save(); }
+        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} · memory ${memLine()}${tidyOn === false ? ' (the workers cannot tidy up)' : ''}`); save(); }
         feed();
       });
       wk.on('exit', () => { if (--live === 0) done(); });
