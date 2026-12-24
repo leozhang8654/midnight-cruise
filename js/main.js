@@ -12,7 +12,7 @@ import { AudioEngine } from './audio/engine.js';
 import { SkillObserver } from './skill.js';
 import { Monitor } from './monitor.js';
 import { Dda, DDA } from './dda.js';
-import { DdaRl, RL } from './dda-rl.js';
+import { DdaRl, RL, keepLv, keepMix, keepStart } from './dda-rl.js';
 import { POLICY } from './dda-policy.js';
 import { Telemetry } from './telemetry.js';
 
@@ -78,8 +78,8 @@ app.addEvent = (type, data = {}) => {
   return ev;
 };
 // the level a run starts at: the one chosen in the settings; with the learned difficulty and none chosen, part-way up
-// (RL.START), except on a player's very first run
-const startLv = () => (app.startLv | 0) || (ddaKind === '2' && !ddaFirst ? RL.START : 0);
+// (RL.START, or higher for a driver the runs before showed to be good: ddaKeep), except on a player's very first run
+const startLv = () => (app.startLv | 0) || (ddaKind === '2' && !ddaFirst ? keepStart(ddaKeep) : 0);
 app.start = () => {
   const ph = tl.phaseAt(now());
   // from the home screen: a new run. The intro played when the game was opened; from then on the tape only winds on (a skip sent
@@ -109,17 +109,26 @@ const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.ge
 const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
 if (dda) dda.kind = ddaKind;
 monitor.dda = dda;
-let ddaRun = null, ddaFirst = false;
+let ddaRun = null, ddaFirst = false, ddaKeep = null, ddaKeep0 = null, ddaSentLv = -1;
 try { ddaFirst = !localStorage.getItem('mc-dda-played'); } catch (_) { /* no storage: treat every run as a later one */ }
+// what the runs before showed of this driver, as the level the next run should start near (kept in this browser only; never sent)
+try { const v = parseFloat(localStorage.getItem('mc-dda-start')); if (Number.isFinite(v)) ddaKeep = Math.max(0, Math.min(RL.KEEP.max, v)); } catch (_) { /* no storage: every run starts at RL.START */ }
 function ddaStep() {
   if (skill.run !== ddaRun) {                 // a new run
-    ddaRun = skill.run; dda.newRun(ddaFirst);
+    ddaRun = skill.run; dda.newRun(ddaFirst); ddaKeep0 = ddaKeep;
     if (ddaRun && ddaFirst) {
       ddaFirst = false; try { localStorage.setItem('mc-dda-played', '1'); } catch (_) { /* ignore */ }
       if (ddaKind === '2') app.addEvent('diff', { lv: startLv() });       // (the runs after the very first start part-way up, also one restarted from the pause menu)
     }
   }
   const g = skill.lastG;
+  if (ddaKind === '2' && ddaRun && g) {
+    // what this run shows of the driver moves what is remembered half of the way (from where it stood when the run began)
+    const k = keepMix(ddaKeep0, keepLv(skill.snapshot(), g.gt));
+    if (k !== ddaKeep && k !== null) { ddaKeep = k; try { localStorage.setItem('mc-dda-start', String(k)); } catch (_) { /* ignore */ } }
+    // … and once the run is over, the next one (a retry too) is told where to start
+    if (g.over && !ddaFirst && startLv() !== ddaSentLv) { ddaSentLv = startLv(); app.addEvent('diff', { lv: ddaSentLv }); }
+  }
   if (!ddaRun || !g || g.over) return;
   const r = dda.decide(g.gt, g);
   if (!r) return;

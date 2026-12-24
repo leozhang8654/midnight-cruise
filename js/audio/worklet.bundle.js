@@ -82,6 +82,9 @@
     // nitro: charged by the energy cells you pick up. nitroCells of them fill one charge (more as the threat level rises, see nitroLv); up
     // to nitroMax charges are kept; a run starts with nitroStart of a charge; it does not charge while a burst is burning. One burst is
     // ×2 speed for 5.6 s and smashes traffic. (nitroFree: free cruise has no cells, a charge comes back after this many seconds)
+    // nitroRescue: a driver the road is being eased for (the supply part of the easing, see js/game.js) who is on the last life with
+    // no charge to shake the pursuit car off needs only this share of the cells for the next charge (at the full easing; in
+    // between at less of it; never without it).
     nitroBoost: 1,
     nitroTail: 0.55,
     nitroGrace: 1,
@@ -89,6 +92,7 @@
     nitroCells: 100,
     nitroStart: 0.3,
     nitroFree: 7,
+    nitroRescue: 0.1,
     aheadT: 6.6,
     fairAhead: 6.8,
     // traffic is laid out 6.6 s of closing ahead (at least `ahead`); the police and the traffic plan on all of it
@@ -1083,6 +1087,7 @@
   var healLeft = (g) => Math.max(0, healEvery(lvOf(g)) - 1 - g.nHl);
   var healReady = (g) => healLeft(g) === 0;
   var nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLvMax, 1 + GAME.nitroLv * Math.max(0, lv)) * (1 - EASE.nitro * Math.max(0, ez));
+  var needOf = (g) => nitroNeed(lvOf(g), g.ezS || 0) * ((g.ezS || 0) > 0 && g.lives < 2 && g.nstock < 1 ? 1 - (1 - GAME.nitroRescue) * g.ezS : 1);
   var gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
   var baseAt = (d) => {
     const A = GAME.gearAt, V = GAME.gears;
@@ -1768,7 +1773,7 @@
       g.pC += G.ptsCell * mult;
       out.push({ k: "cell" });
       if (!inp.nitro && g.nstock < G.nitroMax) {
-        g.nch += 1 / nitroNeed(lv, ezS);
+        g.nch += 1 / needOf(g);
         if (g.nch >= 1 - 1e-9) {
           g.nstock++;
           g.charges++;

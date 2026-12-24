@@ -31,6 +31,10 @@ export const RL = {
   // run in eight to ten, though the first knock-out comes sooner: within 45 s in 27% of runs against 19%. From level 2 one
   // run in five is over within the minute. A good driver is on the fastest climb within seconds either way.)
   START: 1,
+  // … and higher for a driver the runs before showed to be good (keepLv below; the browser remembers, js/main.js): a level
+  // for every 1 / per points of the observer's rating over `from`, up to `max`. Only a run of `secs` s and a rating the
+  // observer is sure of (`conf`) count, and each run moves what is remembered half of the way.
+  KEEP: { from: 55, per: 0.3, max: 10, conf: 0.9, secs: 45 },
   // the rails (see rails() below): seconds without a hit before anything is made harder, seconds between two steps of taking the
   // easing away, seconds a pace that came down stays down, and the fastest climb allowed: [seconds into the run, level] (the
   // design's levels for an expert), looked CEIL_AHEAD s ahead
@@ -99,6 +103,12 @@ export const stepTo = (rate, ez, k, rRate, rEase) => {
 };
 // (once the level is where the game stops getting harder, GAME.lvCap, there is nothing to hurry for: a pace of the network's
 // own is the usual one at most)
+// The start of the next run, from what this one showed (s: the observer's snapshot, secs: how long the run has lasted):
+// keepLv → the level this run speaks for (null: it says nothing yet) · keepMix → what is remembered after it ·
+// keepStart → the level the next run starts at
+export const keepLv = (s, secs) => (!s || s.rating === null || s.rating === undefined || s.confidence < RL.KEEP.conf || secs < RL.KEEP.secs ? null : Math.max(0, Math.min(RL.KEEP.max, (s.rating - RL.KEEP.from) * RL.KEEP.per)));
+export const keepMix = (prev, lv) => (lv === null ? prev : prev === null || prev === undefined ? +lv.toFixed(2) : +((prev + lv) / 2).toFixed(2));
+export const keepStart = (keep) => Math.max(RL.START, Math.round(keep ?? 0));
 const P1 = 1 + RL.PACE.indexOf(1);
 export const capK = (k, g) => { if (lvOf(g) < GAME.lvCap) return k; const c = split(k); if (!c[0] || RL.PACE[c[0] - 1] <= 1) return k; c[0] = P1; return join(c); };
 
