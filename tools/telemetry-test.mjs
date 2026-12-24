@@ -75,6 +75,7 @@ ok('first run of a new player: the notice, no question', s.ask && s.note && !s.q
 await p.keyboard.press('h'); await p.waitForTimeout(1500);
 r = got.runs.at(-1);
 ok('a public player\'s run is sent untagged and not surveyed', r && r.tester === 0 && r.survey_shown === 0 && r.run_index === 1);
+ok('… and without what was pressed: that is for a tester\'s own runs only', r && r.stats && !('inputs' in r.stats));
 
 // 3 · settings · DATA: switching it off forgets the id; delete asks the collector
 await p.keyboard.press('o'); await p.waitForTimeout(300);
@@ -101,7 +102,8 @@ for (let i = 0; i < 80 && (await st()).gt < 2; i++) await p.waitForTimeout(250);
 await p.evaluate(() => { const t = MC.tl, T = t.frontier() + 0.02; t.add('pace', T, { rate: 1.5 }); t.add('ease', T, { e: 0.25 }); });
 await p.waitForTimeout(1200);
 await p.evaluate(() => { const t = MC.tl; t.add('ease', t.frontier() + 0.02, { e: 0.5 }); });
-for (let i = 0; i < 960 && !(await st()).panel; i++) await p.waitForTimeout(250);
+// (this run is steered, badly: lane changes, a nitro when there is one, and one rewind, to have all of it played again below)
+for (let i = 0, rw = 0; i < 960; i++) { const q = await st(); if (q.panel && rw) break; if (q.panel) { await p.waitForTimeout(600); await p.keyboard.press('r'); rw = 1; await p.waitForTimeout(900); continue; } await p.keyboard.press(i % 7 === 6 ? 't' : i % 3 ? 'ArrowLeft' : 'ArrowRight'); await p.waitForTimeout(250); }
 await p.keyboard.press('h'); await p.waitForTimeout(1500);
 r = got.runs.at(-1);
 {
@@ -109,6 +111,10 @@ r = got.runs.at(-1);
   ok('the run names the controller and its network', r && r.dda_ver === 2 && r.stats.policy === 'test-01' && Array.isArray(r.dda_log), r ? `${r.dda_ver} ${r.stats.policy}` : 'nothing sent');
   ok('each change of the two knobs is kept as [seconds, pace, ease]; two at once make one row', Array.isArray(k) && k.length === 2 && k[0][1] === 1.5 && k[0][2] === 0.25 && k[1][1] === 1.5 && k[1][2] === 0.5 && k[0][0] >= 2 && k[1][0] > k[0][0], JSON.stringify(k));
   ok('still under 8 KB', r && JSON.stringify(r).length < 8000, r ? JSON.stringify(r).length + ' B' : '');
+  // a tester's run carries what was pressed, and the simulator plays the same run again from it (tools/replay.mjs)
+  const inp = r && r.stats && r.stats.inputs;
+  ok('a tester\'s run carries its inputs', !!inp && inp.v === 1 && typeof inp.l === 'string' && inp.l.length >= 4 && Array.isArray(inp.e) && inp.e.some((e) => e[1] === 'pace') && inp.e.some((e) => e[1] === 'r'), inp ? `${inp.l.length / 2} lane changes, ${inp.e.length} others` : 'none');
+  if (inp) { const { check } = await import('./replay.mjs'); let c; try { c = check(r); } catch (e) { c = { ok: false, diff: [e.message] }; } ok('played again from its inputs, the run comes out the same', c.ok, c.diff.join(', ')); }
 }
 
 ok('no page errors', !logs.some((l) => l.startsWith('pageerror') || /telemetry/.test(l)), logs.filter((l) => /pageerror|telemetry/.test(l)).join(' | '));

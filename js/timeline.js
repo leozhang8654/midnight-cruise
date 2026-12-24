@@ -212,7 +212,8 @@ export class Timeline {
     let lv0 = 0; for (const d of diffs) if (d.t <= T) lv0 = d.lv;
     st.g = freshGame(runSeed(o.seed, st.run), o.free, lv0);
     this._endNitro(T);
-    this._gev.push({ t: T, k: 'run', n: st.run });
+    // (with the car as it stood when the run began: a run can then be played again exactly from its inputs alone; see js/telemetry.js)
+    this._gev.push({ t: T, k: 'run', n: st.run, C: seg.C, s: [st.vel, st.thr, st.thrA, st.x, st.xv, st.laneS] });
   }
   _endNitro(T) {
     const n = this._nitros[this._nitros.length - 1];

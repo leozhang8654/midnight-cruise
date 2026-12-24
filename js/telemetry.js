@@ -3,15 +3,19 @@
 // everything sent from this browser to be deleted. Nothing here touches the game: it only reads the timeline.
 //
 // What a run summary holds: counts, a few rates, and when in the run the hits and the difficulty changes came (see record()).
-// No raw input, no clock time, no device fingerprint:
+// No raw input (but for a tester's own runs, below), no clock time, no device fingerprint:
 // the collector stamps the day itself, and keeps no IP address.
 //
 //   ENDPOINT    the collector's address. Empty = off: no request, no id, nothing stored, nothing on screen.
 //               Also off on localhost and for a file opened from disk.
-//   ?tester=1   marks this browser as a tester's (Leo's own runs): every run asks the difficulty question, and the data is
+//   ?tester=1   marks this browser as a tester's (the developer's own runs): every run asks the difficulty question, and the data is
 //               tagged so it is looked at apart from the public's. ?tester=0 clears it.
+//               A tester's runs also carry what was pressed and when (stats.inputs: lane changes, nitro, pause, rewind,
+//               and what the difficulty controller set), exactly enough to play the run again in the simulator
+//               (tools/replay.mjs). Nobody else's runs do.
 //   ?collect=   a local collector for testing (localhost / 127.0.0.1 only).
 import { GAME } from './cue.js';
+import { DT } from './timeline.js';
 
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
@@ -22,6 +26,40 @@ export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s:
 
 const MAX_QUEUE = 20, MAX_BYTES = 8000, MAX_MARKS = 150, MAX_KNOBS = 240;
 const ASK_EVERY = 5, ASK_PER_DAY = 2, ASK_MIN_S = 10;
+
+// ── a tester's inputs ───────────────────────────────────────────────────────────────────────────────────────
+// The game is its event log played through a fixed-step simulation (js/timeline.js), so a run is told exactly by: its seed
+// and starting level, when in the session it began (t0, at the simulation's step n0: the steps' times are one running sum,
+// and the game compares against them), the car as it stood then, and each input with the step it took effect at (steps
+// counted from the run's first). tools/replay.mjs plays such a record again.
+//   l   the lane changes, two base-36 digits each: (steps since the one before) × 2 + (1 = to the right); 'zz' = 647 steps
+//       with nothing in them
+//   e   everything else, as [step, what, …]: 't' nitro (and when it was pressed: the burst is timed to the music from the
+//       press itself), 'p' pause (1 on, 0 off), 'r' rewind, 'pace' / 'ease' what the difficulty controller set
+//   n   the steps the run was watched for (the summary's score, level and counts are the game's after exactly that many) · cut: the step the list was cut short at (a run too long to send whole)
+const GAP = 647, B36 = (v) => (v < 36 ? '0' : '') + v.toString(36);
+export function inputsOf(tl, R, endT, upTo = Infinity) {
+  const s = R.s0;
+  if (!s || !Number.isFinite(R.runT)) return null;
+  let T = R.runT, k = 0, kl = 0, l = '';
+  const e = [], at = (t) => { while (T < t) { T += DT; k++; } return k; };      // (the simulation's own sum, so the same steps)
+  for (const ev of tl.events) {
+    if (ev.t < R.runT) continue;
+    if (ev.t > endT) break;
+    const ty = ev.type;
+    if (ty !== 'lane' && ty !== 'turbo' && ty !== 'pause' && ty !== 'revive' && ty !== 'pace' && ty !== 'ease') continue;
+    if (at(ev.t) > upTo) break;
+    if (ty === 'lane') { let d = k - kl; kl = k; while (d >= GAP) { l += 'zz'; d -= GAP; } l += B36(d * 2 + (ev.dir > 0 ? 1 : 0)); }
+    else if (ty === 'turbo') e.push([k, 't', ev.t]);
+    else if (ty === 'pause') e.push([k, 'p', ev.on ? 1 : 0]);
+    else if (ty === 'revive') e.push([k, 'r']);
+    else if (ty === 'pace') e.push([k, 'pace', ev.rate]);
+    else e.push([k, 'ease', ev.e]);
+  }
+  const out = { v: 1, seed: R.g.seed, lv0: R.g.lv0, n0: Math.round(R.runT / DT), t0: R.runT, s: [R.C, ...s], l, e, n: Math.min(at(endT), upTo) };
+  if (upTo < Infinity) out.cut = upTo;
+  return out;
+}
 const K = { pid: 'mc86.pid', pkey: 'mc86.pkey', share: 'mc86.share', noticed: 'mc86.noticed', tester: 'mc86.tester', runs: 'mc86.runs', queue: 'mc86.queue', ask: 'mc86.ask' };
 const get = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const put = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } };
@@ -86,6 +124,7 @@ export class Telemetry {
   // ── watching the runs (every frame, after the simulation; dt = the frame's length in ms) ─────────────────────
   sample(tl, T, dt = 0) {
     if (!(T > this.lastT)) return;
+    this.tl = tl;
     const T0 = this.lastT; this.lastT = T;
     const ph = tl.phaseAt(T).phase, st = tl.stateAt(T), evs = tl.gameEvents(T0, T);
     const gtOf = (e) => r1(Math.max(0, st.g.gt - Math.max(0, T - e.t)));      // seconds of game time into the run when e happened
@@ -97,7 +136,7 @@ export class Telemetry {
       if (last && last[0] === at) k[k.length - 1] = [at, ...row]; else if (k.length < MAX_KNOBS) k.push([at, ...row]);
     };
     for (const e of evs) {
-      if (e.k === 'run') { if (this.cur) this._finish(this.cur.over ? this.cur.cause : 'quit'); if (!st.g.free) this._start(tl, T, st); }
+      if (e.k === 'run') { if (this.cur) this._finish(this.cur.over ? this.cur.cause : 'quit'); if (!st.g.free) this._start(tl, T, st, e); }
       else if (!this.cur) continue;
       else if (e.k === 'over') { this.cur.over = 1; this.cur.cause = e.kind === 2 ? 'bust' : 'crash'; this.cur.overs++; }
       else if (e.k === 'revive') { this.cur.over = 0; this.cur.rewinds++; if (this.cur.rwT.length < MAX_MARKS) this.cur.rwT.push(r1(st.g.gt)); knob(r1(st.g.gt)); }   // (a rewind takes the knobs back too)
@@ -111,7 +150,7 @@ export class Telemetry {
     if (ph === 'home' || ph === 'idle') { this._finish(R.over ? R.cause : 'quit'); return; }
     if (st.run !== R.n) return;
     const g = st.g;
-    R.g = g; R.tapes = st.tapes;
+    R.g = g; R.tapes = st.tapes; R.endT = T;
     // lane changes asked for, counted from the event log (it only grows at its end while a run is played)
     while (this.ei < tl.events.length && tl.events[this.ei].t <= T) { const e = tl.events[this.ei++]; if (e.type === 'lane' && e.t >= R.T) R.lanes++; }
     // frame rate while driving (a histogram of whole fps, so the 5th percentile costs nothing)
@@ -122,7 +161,7 @@ export class Telemetry {
     this.render(panel ? R : null);
   }
 
-  _start(tl, T, st) {
+  _start(tl, T, st, e = {}) {
     const n = (+get(K.runs) || 0) + 1; put(K.runs, String(n));
     while (this.ei < tl.events.length && tl.events[this.ei].t < T) this.ei++;
     this.cur = {
@@ -131,6 +170,7 @@ export class Telemetry {
       gap: this.lastEnd === null ? null : r1((performance.now() - this.lastEnd) / 1000),
       ask: undefined, difficulty: null, next: null,
       hitT: [], rwT: [], knobs: [],
+      runT: e.t, C: e.C, s0: e.s,          // (for a tester's inputs)
     };
   }
 
@@ -182,9 +222,14 @@ export class Telemetry {
     };
     // keep it small. The controller's own log goes first (stats.knobs says the same, shorter), then the timeline.
     const big = () => JSON.stringify(rec).length > MAX_BYTES;
+    // a tester's run: what was pressed and when (the run can be played again from it, so the rest goes before it does)
+    const ins = (upTo) => { try { return this.tester && this.tl ? inputsOf(this.tl, R, R.endT ?? R.runT, upTo) : null; } catch (_) { return null; } };
+    const all = ins();
+    if (all) rec.stats.inputs = all;
     if (big()) rec.dda_log = null;
     if (big()) rec.timeline = null;
     if (big()) rec.metrics = null;
+    for (let upTo = all ? all.n : 0; all && big() && upTo > 240; ) { upTo = Math.floor(upTo * 0.85); rec.stats.inputs = ins(upTo); }
     return rec;
   }
 
