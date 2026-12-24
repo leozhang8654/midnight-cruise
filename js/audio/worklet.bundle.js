@@ -89,7 +89,7 @@
     nitroTail: 0.55,
     nitroGrace: 1,
     nitroMax: 3,
-    nitroCells: 100,
+    nitroCells: 50,
     nitroStart: 0.3,
     nitroFree: 7,
     nitroRescue: 0.1,
@@ -2564,7 +2564,7 @@
       for (const d of diffs) if (d.t <= T) lv0 = d.lv;
       st.g = freshGame(runSeed(o.seed, st.run), o.free, lv0);
       this._endNitro(T);
-      this._gev.push({ t: T, k: "run", n: st.run });
+      this._gev.push({ t: T, k: "run", n: st.run, C: seg.C, s: [st.vel, st.thr, st.thrA, st.x, st.xv, st.laneS] });
     }
     _endNitro(T) {
       const n = this._nitros[this._nitros.length - 1];
@@ -2830,7 +2830,7 @@
       }
       let guard = 0;
       while (this._T < T) {
-        if (this._T + DT >= T) this._prev = copy(this._st);
+        if (this._T + DT >= T) this._prev = { ...this._st };
         this._step();
         if (++guard > SIM_HZ * 7200) break;
       }

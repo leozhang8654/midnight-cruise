@@ -389,7 +389,7 @@ export class Timeline {
     }
     let guard = 0;
     while (this._T < T) {
-      if (this._T + DT >= T) this._prev = copy(this._st);   // only the last step before T is needed for interpolation
+      if (this._T + DT >= T) this._prev = { ...this._st };   // only the last step before T is needed for interpolation (its numbers: the game itself is not read from it, so it is not copied)
       this._step();
       if (++guard > SIM_HZ * 7200) break;
     }
