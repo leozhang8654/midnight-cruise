@@ -21,7 +21,7 @@
 //   node tools/rl/train.mjs --minutes 180 --resume        carry on from tools/rl/out/ckpt.json
 //   node tools/rl/train.mjs --minutes 180 --init FILE     a new training that starts from the network in FILE (a ckpt.json, or
 //                                                         a policy as exported) and not from nothing: after a change of rules
-//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR
+//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR --ratio R (learning steps for each lesson: 1)
 //   node tools/rl/train.mjs --sweep                       (also run at the end of a training) how far to trust the network over the rules
 //   node tools/rl/train.mjs --starts 0,2,3,4,5            the best network from each of these starting levels: where should a run start?
 //   node tools/rl/export.mjs                              tools/rl/out/best.json → js/dda-policy.js
@@ -182,7 +182,7 @@ if (!isMainThread) {
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), val = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
   const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), tail = +val('tail', 28), search = +val('search', 0.3), eps = +val('eps', 0.06), prior = +val('prior', 0.5);
   const STEPS_MAX = +val('steps-max', 1e9), MIN_BUF = +val('min-buf', 400);            // (look-aheads kept before the fitting starts)
-  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), EMA = 0.005, teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
+  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), RATIO = +val('ratio', 1), EMA = 0.005, teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
   mkdirSync(out, { recursive: true });
   const rnd = rng32(seed0 + Date.now() % 1e6), net = new MLP(SIZES, rng32(seed0), 0.1), opt = new Adam(net.p.length, LR);
   // (the runs and the exam are driven by a slow-moving average of the network: steadier than the network of the moment)
@@ -234,12 +234,16 @@ if (!isMainThread) {
     return `${G(process.memoryUsage().rss)} GB counted (${held.size} workers hold: heaps ${G(t[0])} of ${G(t[1])} GB, buffers ${G(t[2])} GB)`; };
   if (val('learner', 'js') === 'mlx' && !has('sweep') && !has('starts')) {
     if (teacher !== 'tree') throw new Error('--learner mlx goes with --teacher tree');
-    py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
+    py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--ratio', RATIO, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
     py.on('exit', (c) => { if (c) { console.error(`the MLX learner stopped (${c})`); process.exit(1); } });
     createInterface({ input: py.stdout }).on('line', (line) => { const m = JSON.parse(line); if (m.ready) return console.log(`learning on MLX (${m.device})`); net.p.set(m.p); slow.set(m.slow); updates = m.steps; lastLoss = m.loss; });
     py.stdin.write(JSON.stringify({ set: Array.from(net.p), only: 1 }) + '\n');
   }
-  const teach = (samples) => { if (!py) return learn(Math.max(2, Math.min(STEPS_MAX, samples.length))); py.stdin.write(JSON.stringify({ s: samples.map((q) => ({ x: Array.from(q.x), c: q.ks.map(split), g: q.g, w: q.w || null })) }) + '\n'); return null; };
+  // (every lesson is also written down, one a line, with the number of the run it came from: tools/rl/fitcheck_mlx.py reads
+  // them to see how well a network fitted to some of them does on the rest. --no-lessons: leave that out)
+  const r5 = (v) => Math.round(v * 1e5) / 1e5, KEEP_LESSONS = !has('no-lessons');
+  const note = (samples) => { if (KEEP_LESSONS && samples.length) appendFileSync(`${out}/lessons.jsonl`, samples.map((q) => JSON.stringify({ r: episodes, x: Array.from(q.x, r5), c: q.ks.map(split), g: q.g.map(r5), w: q.w || null })).join('\n') + '\n'); };
+  const teach = (samples) => { note(samples); if (!py) return learn(Math.max(2, Math.min(STEPS_MAX, Math.round(samples.length * RATIO)))); py.stdin.write(JSON.stringify({ s: samples.map((q) => ({ x: Array.from(q.x), c: q.ks.map(split), g: q.g, w: q.w || null })) }) + '\n'); return null; };
   const save = () => { writeFileSync(`${out}/ckpt.json`, JSON.stringify({ params: Array.from(net.p), slow: Array.from(slow), base, episodes, labelled, updates, best, spent: spent + (Date.now() - t0) / 1000 })); };
   const policyOf = () => { const m = new MLP(SIZES); m.p.set(slow); const j = m.toJSON(4), L = j.layers[j.layers.length - 1]; L.w = L.w.slice(0, NQ * L.n); L.b = L.b.slice(0, NQ); L.m = NQ; return { ...j, prior }; };
   let t0 = Date.now(), endAt = t0 + minutes * 60000, lastMsg = t0;
