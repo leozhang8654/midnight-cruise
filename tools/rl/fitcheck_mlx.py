@@ -6,7 +6,12 @@
 #   move   at how many of those decisions it would turn a knob (its best other setting beats the one in force by the margin)
 #   gain   what those moves came to in the look-aheads kept back, a decision (0: as good as never moving; below: harm)
 #   python tools/rl/fitcheck_mlx.py --lessons tools/rl/out/lessons.jsonl --heads 6,4,4,4,4 --inputs 33
-#          [--try "48,48:1e-4:1;128,128,128:1e-4:1"]   (hidden layers : weight decay : learning steps for each lesson)
+#          [--try "48,48:1e-4:1;128,128,128:1e-4:1"]   (hidden layers : weight decay : learning steps for each lesson
+#                                                        [: step size [: share of each step taken by the slow network]])
+#          [--init FILE]   start every try from the network in FILE (a best-params.json or ckpt.json of that shape) and
+#                          not from nothing: what does carrying on from it with these lessons do?
+# The gain is counted on the second level's lessons only (each setting there was tried once, on the same luck: nothing
+# chosen by how it did), the fit and the moves on all.
 import sys, json, argparse, random, time
 import mlx.core as mx
 import mlx.nn as nn
@@ -26,6 +31,7 @@ ap.add_argument('--cmax', type=int, default=12)
 ap.add_argument('--margins', default='0,0.5,1,2')
 ap.add_argument('--max', type=int, default=0)          # use only the first N lessons (0: all)
 ap.add_argument('--seed', type=int, default=1)
+ap.add_argument('--init', default='')
 A = ap.parse_args()
 HEADS = [int(v) for v in A.heads.split(',')]
 OFF = [sum(HEADS[:h]) for h in range(len(HEADS))]
@@ -95,6 +101,8 @@ def loss_fn(model, x, idx, g, w, one):      # (as in learner_mlx.py)
 
 
 HX, HI, HG, HW, _ = pack(held)
+SL = mx.array([0.0 if s.get('w') else 1.0 for s in held], dtype=mx.float32)      # (1: a lesson of the second level)
+NSL = max(1.0, SL.sum().item())
 HM = (HW * HG).sum(axis=1, keepdims=True) / mx.maximum(HW.sum(axis=1, keepdims=True), 1e-6)
 HN = mx.maximum((HW > 0).sum(axis=1), 1)
 flat_fit = ((hub(-(HG - HM)) * HW).sum(axis=1) / HN).mean().item()      # a network that says "all alike"
@@ -112,7 +120,7 @@ def ask(model):
     out = []
     for c in MARGINS:
         mv = (pt > c)
-        out.append((mv.astype(mx.float32).mean().item(), (lt * mv).mean().item()))
+        out.append((mv.astype(mx.float32).mean().item(), (lt * mv * SL).sum().item() / NSL))
     return fit, out
 
 
@@ -123,18 +131,35 @@ print(f"kept back: a setting tried came out {(dl.sum(axis=1) / cnt).mean().item(
 print('margins ' + ' · '.join(str(c) for c in MARGINS), flush=True)
 
 for t in A.tries.split(';'):
-    hid, wd, ratio = t.split(':')
+    f = t.split(':')
+    hid, wd, ratio = f[0], f[1], f[2]
+    lr = float(f[3]) if len(f) > 3 else A.lr
+    ema = float(f[4]) if len(f) > 4 else A.ema
     sizes = [A.inputs] + [int(v) for v in hid.split(',')] + [NQ + 1]
     random.seed(A.seed)
     mx.random.seed(A.seed)
     net = Net(sizes)
-    opt = optim.AdamW(learning_rate=A.lr, weight_decay=float(wd))
+    if A.init:
+        raw = json.load(open(A.init))
+        p0 = raw if isinstance(raw, list) else raw.get('slow') or raw['params']
+        i = 0
+        for l, lin in enumerate(net.layers):
+            n, m = sizes[l], sizes[l + 1]
+            lin.weight = mx.array(p0[i:i + n * m], dtype=mx.float32).reshape(m, n)
+            i += n * m
+            lin.bias = mx.array(p0[i:i + m], dtype=mx.float32)
+            i += m
+        if i != len(p0):
+            sys.exit(f"the network in {A.init} is not of the shape {sizes}")
+    opt = optim.AdamW(learning_rate=lr, weight_decay=float(wd))
     step_fn = nn.value_and_grad(net, loss_fn)
-    slow = None
+    slow = [a for lin in net.layers for a in (lin.weight, lin.bias)] if A.init else None
     total = int(len(fit_rows) * float(ratio))
     marks = sorted({max(1, int(total * f)) for f in (0.05, 0.1, 0.2, 0.4, 0.7, 1.0)})
-    print(f"\n{hid} · weight decay {wd} · {ratio} steps a lesson ({total} steps)", flush=True)
+    print(f"\n{hid} · weight decay {wd} · {ratio} steps a lesson ({total} steps) · step size {lr} · slow share {ema}" + (f" · from {A.init}" if A.init else ''), flush=True)
     t0 = time.time()
+    fit, out = ask(net)
+    print(f"  step {0:6d}: fit {fit:.3f} (alike {flat_fit:.3f}) · move " + ' '.join(f"{100 * m:3.0f}%" for m, _ in out) + ' · gain ' + ' '.join(f"{g:+.3f}" for _, g in out), flush=True)
     for step in range(1, total + 1):
         # (as in training: the lessons come in one by one, and a step draws from those in so far)
         upto = max(A.batch, int(len(fit_rows) * step / total))
@@ -144,7 +169,7 @@ for t in A.tries.split(';'):
         opt.update(net, grads)
         mx.eval(net.parameters(), opt.state, loss)
         cur = [a for lin in net.layers for a in (lin.weight, lin.bias)]
-        slow = cur if slow is None else [a + A.ema * (b2 - a) for a, b2 in zip(slow, cur)]
+        slow = cur if slow is None else [a + ema * (b2 - a) for a, b2 in zip(slow, cur)]
         mx.eval(slow)
         if step in marks:
             keep = cur
