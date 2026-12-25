@@ -5,6 +5,7 @@
 import sys, json, math
 from collections import defaultdict
 KNOBS = ['pace', 'see', 'room', 'police', 'supply']
+tot = [0.0, 0.0, 0.0]
 tabs = {'first level': defaultdict(list), 'second level': defaultdict(list)}
 for line in open(sys.argv[1]):
     line = line.strip()
@@ -15,12 +16,23 @@ for line in open(sys.argv[1]):
     if len(c) < 2:
         continue
     t = tabs['first level' if s.get('w') else 'second level']
+    if s.get('w'):
+        for i in range(1, len(c)):
+            d = g[i] - g[0]
+            tot[0] += s['w'][i] * d
+            tot[1] += s['w'][i] * max(-6.0, min(6.0, d))
+            tot[2] += s['w'][i]
     for i in range(1, len(c)):
         hs = [h for h in range(len(c[0])) if c[i][h] != c[0][h]]
         if len(hs) == 1:
             h = hs[0]
             t[(h, c[0][h], c[i][h])].append(g[i] - g[0])
             t[(h, -1, -1)].append(g[i] - g[0])
+if tot[2]:
+    # (a search tries again what did well, so the plain means below are pulled down for the first level; weighed by the
+    # number of worlds a setting was tried in they are not. The second figure holds each setting's result to 6 either way,
+    # as the fitting does: well above the first means that lucky settings are counted in full and unlucky ones held back.)
+    print(f"first level, weighed by worlds: a setting tried came out {tot[0] / tot[2]:+.3f} against the one in force · held to 6 as the fitting holds it: {tot[1] / tot[2]:+.3f}")
 for name, t in tabs.items():
     print(f"\n{name}")
     for key in sorted(t):

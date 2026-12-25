@@ -120,10 +120,17 @@ if (!isMainThread) {
     return a.G + a.disc * g[0];
   };
   // → the labelled decisions the search found: the one the run stands at (every setting tried, with how often: w) and those of the second level
+  // (how far one world may speak for a setting: SWING marks either way. The fitting holds back an error beyond that anyway,
+  // so that one freak result cannot throw the network; but it sees the settings' averages, and a search tries again only
+  // what did well: a setting's lucky world was then watered down by its later ones and counted in full, its unlucky world
+  // ended the trying and was held back. Every move away from the setting in force came out better than it is, in every
+  // direction, and a network taught so turned its knobs half as often again (v9d to v9f). Held back world by world, before
+  // the search chooses, luck counts the same both ways.)
+  const SWING = 6, held = (v) => (v > SWING ? SWING : v < -SWING ? -SWING : v);
   const treeSearch = (run, x, o, k0, depth, rnd) => {
     const out = [], cand = around(k0).map((k) => ({ k, pri: adv(o, k) - adv(o, k0) + TAU * gumbel(rnd), d: 0, n: 0 })).sort((a, b) => b.pri - a.pri).slice(0, M1);
     let alive = cand, world = 0, q0 = 0;
-    const round = (wide) => { const r = probe(run, k0, world, depth, wide, rnd, out); q0 += r; for (const c of alive) { c.d += probe(run, c.k, world, depth, wide, rnd, out) - r; c.n++; } world++; };
+    const round = (wide) => { const r = probe(run, k0, world, depth, wide, rnd, out); q0 += r; for (const c of alive) { c.d += held(probe(run, c.k, world, depth, wide, rnd, out) - r); c.n++; } world++; };
     // (kept for the next round: the best by what they showed so far, the network's own guess counted as one more showing)
     const keep = (m) => { alive = alive.slice().sort((a, b) => (b.pri + b.d) / (1 + b.n) - (a.pri + a.d) / (1 + a.n)).slice(0, m); };
     round(false); keep(M2); round(false); keep(M3); round(true); round(true); q0 /= world;
