@@ -186,7 +186,7 @@ if (!isMainThread) {
     }
     const r = run.result();
     if (tidy) tidy();
-    parentPort.postMessage({ tidy: !!tidy, mem: memOf(), id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
+    parentPort.postMessage({ tidy: !!tidy, mem: memOf(), id: j.id, kind: j.kind, ctl: j.ctl, seed: j.seed, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
   });
 } else {
   RefRun = (await import('./run.mjs')).Run;
@@ -292,8 +292,10 @@ if (!isMainThread) {
   // its own, once for each margin in PRIORS (0 = the network's word alone; the larger, the closer to the rules), and the rules
   // sit it too. Taken: the margin with the best mark among those that leave no kind of driver worse off than under the rules
   // (by more than SLACK marks). It is written into best.json as `prior`.
-  // (--params FILE: another network than the best, e.g. ckpt.json, is examined and best.json is left alone · --sweep-seeds N: roads per kind of driver)
-  const PRIORS = [0, 0.5, 1, 1.5, 2, 3], SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: +val('sweep-seeds', 40) }, (_, k) => 900001 + k * 130003);
+  // (--params FILE: another network than the best, e.g. ckpt.json, is examined and best.json is left alone · --sweep-seeds N: roads per kind of driver
+  // · --sweep-skip K: leave out the first K of those roads, to check a choice made on them on roads it has not seen · --margins a,b: only these
+  // · every run's mark is kept in OUT/sweep-runs.json, so that two networks can be compared road by road: tools/rl/pairs.mjs)
+  const PRIORS = val('margins', '0,0.5,1,1.5,2,3').split(',').map(Number), SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: +val('sweep-seeds', 40) }, (_, k) => 900001 + (k + +val('sweep-skip', 0)) * 130003);
   const sweep = async () => {
     const src = val('params', `${out}/best-params.json`), own = !has('params');
     if (!existsSync(src)) return;
@@ -309,6 +311,7 @@ if (!isMainThread) {
       }
     });
     if (got.length !== n) return;
+    writeFileSync(`${out}/sweep-runs.json`, JSON.stringify(got.map((r) => ({ c: r.ctl === 'rules' ? -1 : r.prior, k: r.name, seed: r.seed, m: +(100 * r.R / FULL(EVAL_SECS)).toFixed(2), a: r.final === null ? 1 : 0 }))));
     const of = (c) => got.filter((r) => (c < 0 ? r.ctl === 'rules' : r.ctl === 'net' && r.prior === c)), rules = { score: mark(of(-1)), v4: mark4(of(-1)), styles: table(of(-1)) };
     const rows = PRIORS.map((c) => ({ c, score: mark(of(c)), v4: mark4(of(c)), styles: table(of(c)) })), safe = rows.filter((r) => EVAL_STYLES.every((k) => r.styles[k].mark >= rules.styles[k].mark - SLACK));
     const pick = (safe.length ? safe : rows).reduce((a, b) => (b.score >= a.score ? b : a));      // (a tie goes to the larger margin)
