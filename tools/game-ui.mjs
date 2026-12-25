@@ -142,33 +142,24 @@ async function wreck(p, touch, once) {
   s = await gs(p); ok('START from the home screen rewinds the tape and winds it on', (s.phase === 'rewind' || s.phase === 'ff') && s.hud === 'hidden' && !s.panel, s.phase);
   await p.context().close();
 }
-// ── a new run from the results screen; the goal of the run and the records (js/goals.js) ──
+// ── a new run from the results screen, and the records (js/records.js) ──
 {
   const p = await open({ viewport: { width: 1280, height: 720 } });
-  await p.evaluate(() => { localStorage.setItem('mc86.goal', '0'); localStorage.setItem('mc86.rec', JSON.stringify({ mph: 100, time: 600 })); });
+  await p.evaluate(() => { localStorage.setItem('mc86.rec', JSON.stringify({ mph: 100, time: 600 })); });
   await p.reload(); await p.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
-  const gl = () => p.evaluate(() => { const el = (id) => document.getElementById(id), vis = (id) => getComputedStyle(el(id)).visibility === 'visible';
-    return { home: el('home-goal').hidden ? null : el('hg-cap').textContent + '|' + el('hg-text').textContent, chip: vis('goal') ? el('goal-cap').textContent + '|' + el('goal-text').textContent : null, done: el('goal').dataset.done,
-      rs: el('rs-goal').hidden ? null : [el('rg-cap').textContent, el('rg-text').textContent, el('rg-state').textContent, el('rg-next').textContent].join('|'), recs: [...document.querySelectorAll('#rs-stats em[data-rec]')].map((e) => e.textContent),
-      retry: !!el('retry').offsetParent, stored: localStorage.getItem('mc86.goal'), rec: JSON.parse(localStorage.getItem('mc86.rec') || '{}') }; });
-  let g = await gl(); ok('the home screen names the goal that is up', g.home === 'GOAL 1/20|PASS 30 VEHICLES', g.home);
+  const rc = () => p.evaluate(() => ({ recs: [...document.querySelectorAll('#rs-stats em[data-rec]')].map((e) => e.textContent), retry: !!document.getElementById('retry').offsetParent, home: !!document.getElementById('home').offsetParent,
+    rec: JSON.parse(localStorage.getItem('mc86.rec') || '{}'), goal: document.querySelectorAll('#goal, #home-goal, #rs-goal, #pz-goal, .b-heal').length }));
   await p.click('#start'); await p.waitForTimeout(500); await p.click('#skip');
-  await p.waitForFunction(() => MC.state().phase === 'cruise' && MC.state().ct > 4.6, null, { timeout: 30000 });
-  g = await gl(); ok('… and so does the run as it opens', g.chip === 'GOAL 1/20|PASS 30 VEHICLES' && g.done === '0', g.chip);
+  await p.waitForFunction(() => MC.state().phase === 'cruise' && MC.state().ct > 3, null, { timeout: 30000 });
   await wreck(p); await p.waitForTimeout(2600);
-  g = await gl(); let s = await gs(p);
-  ok('results: the goal and how far the run got; NEW RUN is offered', s.panel && g.retry && /^GOAL 1\/20\|PASS 30 VEHICLES\|\d+ \/ 30\|$/.test(g.rs || ''), g.rs);
+  let g = await rc(), s = await gs(p);
+  ok('results: REWIND, NEW RUN and HOME are offered; no goal line, no plus on the nitro button', s.panel && g.retry && g.home && g.goal === 0, JSON.stringify(g.goal));
   ok('results: a record beaten is called a new best, the others show the record', g.recs[0] === '★ NEW BEST' && g.recs[1] === 'BEST 10:00' && g.recs[2] === '' && g.rec.mph > 100 && g.rec.time === 600, JSON.stringify([g.recs, g.rec]));
   await p.keyboard.press('KeyN'); await p.waitForTimeout(1600);
   s = await gs(p); ok('N on the results → a new run at once, without the home screen or the intro', s.phase === 'cruise' && s.run === 2 && s.over === 0 && s.score < 300 && !s.panel && s.tapes === GAME.tapesStart, `${s.phase}, run ${s.run}, ct ${s.ct?.toFixed(2)}`);
-  const end = await drive(p, 150000, { until: (st) => st.g.passed >= 30 }); await p.waitForTimeout(500);
-  g = await gl(); ok('passing the 30th vehicle ticks the goal off there and then, for good', end.g.passed >= 30 && g.chip === '✓ GOAL COMPLETE|PASS 30 VEHICLES' && g.done === '1' && g.stored === '1', JSON.stringify({ passed: end.g.passed, chip: g.chip, stored: g.stored }));
   await wreck(p); await p.waitForTimeout(2600);
-  g = await gl(); ok('results: the goal is complete, and the next one is named', g.rs === 'GOAL 1/20|PASS 30 VEHICLES|✓ COMPLETE|NEXT · COLLECT 40 ENERGY', g.rs);
   await p.click('#retry'); await p.waitForTimeout(1600);
   s = await gs(p); ok('the NEW RUN button → run 3', s.phase === 'cruise' && s.run === 3 && s.over === 0, `run ${s.run}`);
-  await p.waitForFunction(() => MC.state().ct > 4.6, null, { timeout: 30000 });
-  g = await gl(); ok('… which gets the next goal', g.chip === 'GOAL 2/20|COLLECT 40 ENERGY', g.chip);
   await p.context().close();
 }
 // ── nitro stock (deterministic: in the canonical script the energy fills two charges and both are fired) ──

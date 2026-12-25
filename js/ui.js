@@ -4,7 +4,7 @@ import { PRESETS, IGN, GAME, drumPulse } from './cue.js';
 import { clamp, lerp, smooth, spring, ring, sat, easeOutCubic } from './util.js';
 import { CHAIN_NAME } from './director.js';
 import { startDist, baseAt, gearAtDist } from './game.js';
-import { GOALS, progress, setRecords, load as loadGoals, saveGoal, saveRecords } from './goals.js';
+import { setRecords, load as loadRecords, saveRecords } from './records.js';
 
 const $ = (id) => document.getElementById(id);
 const CIRC = 282.74;
@@ -34,13 +34,11 @@ export class UI {
       rsCard: $('rs-card'), rsRun: $('rs-run'), rsSub: $('rs-sub'), rsGrade: $('rs-grade'), rsLetter: $('rs-letter'), rsRank: $('rs-rank'), rsBest: $('rs-best'), rsNext: $('rs-next'),
       rsRows: [...$('rs-rows').children], rsStats: $('rs-stats'), rsTime: $('rs-time'), rsTake: $('rs-take'), rsNitro: $('rs-nitro'), ovBtns: document.querySelector('#over .ov-btns'),
       retry: $('retry'), recs: [...document.querySelectorAll('#rs-stats em[data-rec]')],
-      homeGoal: $('home-goal'), hgCap: $('hg-cap'), hgText: $('hg-text'), goal: $('goal'), goalCap: $('goal-cap'), goalText: $('goal-text'),
-      rsGoal: $('rs-goal'), rgCap: $('rg-cap'), rgText: $('rg-text'), rgState: $('rg-state'), rgNext: $('rg-next'), pzGoal: $('pz-goal'), pgCap: $('pg-cap'), pgText: $('pg-text'), pgState: $('pg-state'),
     };
     this.best = 0; this.last = -1;      // best score (kept in this browser) and the last run's score, for the home screen
     try { this.best = +localStorage.getItem('mc86.best') || 0; } catch (_) { /* storage unavailable: best score lasts for this visit */ }
-    // goals and records (js/goals.js): how many goals are ticked off, the best single-run numbers, and the goal of the run being driven
-    { const g = loadGoals(); this.goalN = g.n; this.rec = g.rec; this.gr = null; this.noGoals = new URLSearchParams(location.search).get('free') === '1'; }
+    // the records (js/records.js): the best single-run numbers of this browser, and how they stood when the run on the results screen started
+    this.rec = loadRecords(); this.rr = null;
     // the level a run starts at (settings · DIFFICULTY), remembered in this browser; the start event carries it
     let lv0 = 0; try { lv0 = +localStorage.getItem('mc86.lv') || 0; } catch (_) { /* not stored */ }
     app.startLv = Math.max(0, Math.min(GAME.lvCap, lv0 | 0));
@@ -244,21 +242,6 @@ export class UI {
     }
   }
 
-  // The goal of the run being driven (live only, like announce): each run takes the goal that is up when it starts; the moment the
-  // run reaches it, it is ticked off for good and the next run gets the next one.
-  goals(T) {
-    const tl = this.app.tl, st = tl.stateAt(T);
-    if (this.noGoals || tl.phaseAt(T).phase !== 'cruise' || !st.run || !st.g || st.g.free) return;
-    if (!this.gr || this.gr.run !== st.run) this.gr = { run: st.run, i: this.goalN < GOALS.length ? this.goalN : -1, done: false, doneT: -1e9, rec: { ...this.rec } };
-    const R = this.gr, g = st.g;
-    if (R.i < 0 || R.done || T < st.hold) return;
-    // (the same numbers the results screen shows: see `stats` in js/director.js)
-    const S = { passed: g.passed, cells: g.cells, near: g.near, bursts: g.bursts, chain: g.chainBest, time: g.gt, dodges: g.dodges, vmax: g.vmax, takedown: g.takedown, star: g.starMax };
-    if (!progress(GOALS[R.i], S, Math.floor(g.score)).done) return;
-    R.done = true; R.doneT = T; this.goalN = R.i + 1; saveGoal(this.goalN);
-    if (!st.over) { this.sfx('chime'); this.el.live.textContent = `Goal complete: ${GOALS[R.i].text.toLowerCase()}.`; }
-  }
-
   // a short buzz on phones that have one (Android; iOS has none), for the hits
   buzz(p) { try { if (!this.app.reduced && navigator.vibrate) navigator.vibrate(p); } catch (_) { /* no vibration */ } }
   // The results screen's sounds, as its parts arrive: a tick per line, the total landing, the grade's stamp, a fanfare for a new best.
@@ -305,7 +288,6 @@ export class UI {
     E.rsBest.style.opacity = (sat(bu / 0.2) * blink).toFixed(2);
     E.rsNext.style.opacity = sat((u - RS.best - 0.25) / 0.3).toFixed(2);
     E.rsStats.style.opacity = sat((u - 0.5) / 0.4).toFixed(2);
-    E.rsGoal.style.opacity = sat((u - RS.best - 0.1) / 0.3).toFixed(2);
   }
 
   turbo() {
@@ -334,8 +316,6 @@ export class UI {
     const st = s.phase === 'ign' ? Math.max(0, 1 - s.it / 0.25) : +U.start;
     set('startA', st.toFixed(3), () => { E.startWrap.style.opacity = st; E.startWrap.style.visibility = st > 0 ? 'visible' : 'hidden'; E.startWrap.style.pointerEvents = st > 0.6 ? 'auto' : 'none'; E.startWrap.style.transform = `translate(-50%, calc(-50% + ${(1 - st) * 14}px)) scale(${1 + (1 - st) * 0.06})`; });
     set('homeS', U.home && this.last >= 0 ? this.last + '|' + this.best : '', (v) => { E.homeScore.hidden = !v; if (v) { E.hsLast.textContent = this.last.toLocaleString('en-US'); E.hsBest.textContent = this.best.toLocaleString('en-US'); } });
-    { const n = this.goalN, gl = GOALS[n];
-      set('homeG', !this.noGoals && st > 0 ? String(n) : '', (v) => { E.homeGoal.hidden = !v; if (v) { E.hgCap.textContent = gl ? `GOAL ${n + 1}/${GOALS.length}` : 'GOALS'; E.hgText.textContent = gl ? gl.text : `ALL ${GOALS.length} COMPLETE`; } }); }
     set('homeF', U.home && st > 0.9 ? 1 : 0, (v) => { if (v) { try { E.start.focus({ preventScroll: true }); } catch (_) { /* focus is a convenience */ } } });
     set('skip', U.skip, (v) => E.skip.classList.toggle('on', !!v));
     // the opening: letterbox bars slide in and out, lines are typed over the picture
@@ -432,7 +412,7 @@ export class UI {
     }
     // a hit knocks the whole display: the HUD, the callouts and the drive bar jump with the camera (the `translate` property, so their own transforms stand)
     { const j = on && s.ui.jolt ? s.ui.jolt : null, lim = (v) => Math.max(-16, Math.min(16, Math.round(v * innerHeight * 0.3))), jx = j ? lim(j[0]) : 0, jy = j ? lim(-j[1]) : 0;
-      set('jolt', jx + '|' + jy, () => { const v = jx || jy ? `${jx}px ${jy}px` : ''; for (const el of [E.ghud, E.gpops, E.drivebar, E.energy, E.chain, E.goal]) el.style.translate = v; }); }
+      set('jolt', jx + '|' + jy, () => { const v = jx || jy ? `${jx}px ${jy}px` : ''; for (const el of [E.ghud, E.gpops, E.drivebar, E.energy, E.chain]) el.style.translate = v; }); }
     // energy: the cells picked up this run. Each one makes the number jump and glow; the bar under it fills towards the next spare tape
     set('enOn', on && !Gm.over ? 1 : 0, (v) => { E.energy.style.visibility = v ? 'visible' : 'hidden'; });
     set('enA', on && s.phase === 'cruise' ? smooth((s.ct - 1.25) / 0.4).toFixed(2) : '1', (v) => { E.energy.style.opacity = v; });      // (it comes in once the title has left that corner)
@@ -473,25 +453,6 @@ export class UI {
         });
       }
     }
-    // the run's goal: named as the run opens (once the title has left), and again, ticked, the moment it is reached
-    {
-      const R = on && !Gm.over && !Gm.rew && !Gm.paused && this.gr && this.gr.run === Gm.run && this.gr.i >= 0 ? this.gr : null, gl = R ? GOALS[R.i] : null;
-      const du = R && R.done ? T - R.doneT : -1, hit = du >= 0 && du < 3.4;
-      const a = !R || s.phase !== 'cruise' ? 0 : hit ? Math.min(1, du / 0.1) * (1 - smooth((du - 2.8) / 0.6)) : R.done ? 0 : smooth((s.ct - 3.2) / 0.4) * (1 - smooth((s.ct - 8.2) / 0.7));
-      // (it sits under the ENERGY panel, clear of the callouts in the middle: placed there when it comes up)
-      set('goalOn', a > 0.01 ? 1 : 0, (v) => { if (v) { const r = E.energy.getBoundingClientRect(); E.goal.style.left = Math.round(r.left) + 'px'; E.goal.style.top = Math.round(r.bottom + 8) + 'px'; } });
-      set('goalA', a.toFixed(2) + (hit ? 'd' : ''), () => {
-        E.goal.style.visibility = a > 0.01 ? 'visible' : 'hidden'; E.goal.style.opacity = a.toFixed(2); E.goal.dataset.done = hit ? '1' : '0';
-        if (a > 0.01) { E.goalCap.textContent = hit ? '✓ GOAL COMPLETE' : `GOAL ${R.i + 1}/${GOALS.length}`; E.goalText.textContent = gl.text; }
-      });
-      set('goalK', hit && !s.reduced ? Math.exp(-du / 0.09).toFixed(2) : '0', (v) => { E.goal.style.transform = +v > 0.01 ? `scale(${(1 + 0.3 * v).toFixed(3)})` : ''; });
-      // … and in the pause menu, with how far the run is
-      const P = on && Gm.paused && !Gm.over && this.gr && this.gr.run === Gm.run && this.gr.i >= 0 ? this.gr : null, pz = P ? progress(GOALS[P.i], Gm.stats, Gm.score) : null;
-      set('pzGoal', pz ? P.i + '|' + (P.done ? 'done' : pz.text) : '', (v) => {
-        E.pzGoal.hidden = !v; if (!v) return;
-        E.pgCap.textContent = `GOAL ${P.i + 1}/${GOALS.length}`; E.pgText.textContent = GOALS[P.i].text; E.pgState.textContent = P.done ? '✓ COMPLETE' : pz.text; E.pzGoal.dataset.done = P.done ? '1' : '0';
-      });
-    }
     // callouts: the three most recent, newest on top; they rise and fade with their age
     set('popLow', on && s.phase === 'cruise' && s.ct < GAME.introT ? 1 : 0, (v) => E.gpops.classList.toggle('low', !!v));   // below the title while it leaves
     const pops = on ? Gm.pops.slice(-3).reverse() : [];
@@ -514,8 +475,6 @@ export class UI {
     set('tailText', hint > 0 ? 1 + hl : 0, (v) => { E.gTailText.textContent = v ? (v === 1 ? 'NITRO SHAKES THEM OFF' : `${v === 2 ? 'TWO' : 'THREE'} NITROS SHAKE THEM OFF`) : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v ? 1 : 0; });
     set('tailA', (hint > 0 ? hint : 1).toFixed(2), (v) => { E.gTail.style.opacity = v; });
     set('trbS', on && !Gm.over && Gm.lives < 2 && Gm.nstock > 0 && !hl ? '1' : '0', (v) => { E.turbo.dataset.shake = v; });       // a charge in stock on the last life, and it will give the life back: the nitro button wears a pink ring
-    // where not every burst gives the life back, the button shows whether the next one will (a green plus, lit or out)
-    set('trbH', on && !Gm.over && !Gm.free && Gm.healEvery > 1 ? (hl ? '0' : '1') : '', (v) => { E.turbo.dataset.heal = v; });
     set('tail', tail.toFixed(3), () => { E.gTail.style.visibility = tail > 0 ? 'visible' : 'hidden'; E.gTailBar.style.transform = `scaleX(${(hint > 0 ? 0 : tail).toFixed(3)})`; });
     // police lights at the bottom corners, alternating red and blue: faint while they hang back, strong on the tail
     // (steady when motion is reduced)
@@ -551,17 +510,10 @@ export class UI {
       E.ovStar.textContent = '★'.repeat(S.star) + '☆'.repeat(5 - S.star);
       // the records: under each number the best it has been in one run, or that this run is the new best (set against the records
       // as they stood when the run started, so a rewound run is not called a record over itself)
-      { const R = this.gr && this.gr.run === Gm.run ? this.gr : null, { out, changed } = setRecords(R ? { ...R.rec } : { ...this.rec }, S);
-        if (setRecords(this.rec, S).changed || changed) saveRecords(this.rec);
+      { if (!this.rr || this.rr.run !== Gm.run) this.rr = { run: Gm.run, rec: { ...this.rec } };
+        const { out } = setRecords({ ...this.rr.rec }, S);
+        if (setRecords(this.rec, S).changed) saveRecords(this.rec);
         ['mph', 'time', 'chain', 'takedown', 'bursts'].forEach((k, i) => { const o = out[k], el = E.recs[i]; el.textContent = o.isNew ? '★ NEW BEST' : o.best ? 'BEST ' + o.show(Math.max(o.best, this.rec[k] || 0)) : ''; el.parentNode.dataset.new = o.isNew ? '1' : '0'; });
-        // the goal of this run: reached, or how far it got; and what comes next
-        const gl = R && R.i >= 0 ? GOALS[R.i] : null, all = !gl && this.goalN >= GOALS.length && !this.noGoals;
-        E.rsGoal.hidden = !(gl || all);
-        if (gl) {
-          const p = progress(gl, S, score), done = R.done || p.done, nx = done ? GOALS[R.i + 1] : null;
-          E.rgCap.textContent = `GOAL ${R.i + 1}/${GOALS.length}`; E.rgText.textContent = gl.text; E.rgState.textContent = done ? '✓ COMPLETE' : p.text;
-          E.rgNext.textContent = done ? (nx ? 'NEXT · ' + nx.text : `ALL ${GOALS.length} COMPLETE`) : ''; E.rsGoal.dataset.done = done ? '1' : '0';
-        } else if (all) { E.rgCap.textContent = 'GOALS'; E.rgText.textContent = `ALL ${GOALS.length} COMPLETE`; E.rgState.textContent = '✓'; E.rgNext.textContent = ''; E.rsGoal.dataset.done = '1'; }
       }
       const can = Gm.tapes > 0;
       E.ovTapes.textContent = Gm.tapes === 1 ? '1 TAPE' : Gm.tapes + ' TAPES'; E.revive.disabled = !can; E.ovRk.hidden = !can;
