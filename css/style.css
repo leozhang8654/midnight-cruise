@@ -337,7 +337,7 @@ body.touch .ov-keys { display: none; }
 /* ── the results screen ── */
 #over { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: max(12px, 2.2vh) 14px calc(max(12px, 2.2vh) + var(--safe-b)); overflow-x: hidden; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; text-align: left;
   background: radial-gradient(ellipse 90% 80% at 50% 42%, rgba(12, 3, 26, .62), rgba(5, 2, 15, .9)); }
-.rs-card { position: relative; width: min(1060px, 100%); display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); grid-template-areas: "head head" "score rows" "stats stats" "goal goal" "ask ask" "btns btns" "keys keys";
+.rs-card { position: relative; width: min(1060px, 100%); display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); grid-template-areas: "head head" "score rows" "stats stats" "ask ask" "btns btns" "keys keys";
   column-gap: clamp(16px, 3vw, 44px); row-gap: clamp(10px, 2.4vh, 24px); padding: 0 clamp(16px, 2.6vw, 34px) clamp(14px, 2.6vh, 26px); border-radius: 16px; border: 1px solid rgba(255, 63, 180, .55);
   background: linear-gradient(180deg, rgba(24, 7, 46, .95), rgba(8, 2, 18, .97)); box-shadow: 0 0 0 1px rgba(5, 2, 15, .8), 0 0 46px rgba(255, 63, 180, .3), 0 24px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .1); }
 /* the head is the cassette's label: the sunset band with its dark stripes, as on the tape in the settings */
@@ -391,7 +391,7 @@ body.touch .ov-keys { display: none; }
 .rs-card .ov-keys { grid-area: keys; margin: 0; text-align: center; }
 @media (max-width: 640px) {       /* a phone held upright: one column, everything drawn a little closer so it fits without scrolling */
   #over { padding: 10px 10px calc(10px + var(--safe-b)); }
-  .rs-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "score" "rows" "stats" "goal" "ask" "btns" "keys"; row-gap: 10px; padding: 0 14px 12px; }
+  .rs-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "score" "rows" "stats" "ask" "btns" "keys"; row-gap: 10px; padding: 0 14px 12px; }
   .rs-head { margin: 0 -14px; padding: 10px 14px 9px; grid-template-columns: 1fr; grid-template-areas: "tag" "title" "sub"; row-gap: 2px; }
   #over h2 { font-size: clamp(30px, 10vw, 44px); } .rs-sub { text-align: left; margin: 4px 0 0; white-space: normal; font-size: 16px; } .rs-head .ov-tag { font-size: 16px; }
   .rs-score { justify-content: start; column-gap: 12px; } .rs-grade { width: clamp(70px, 20vw, 96px); } .rs-grade b { font-size: clamp(42px, 12vw, 58px); }
@@ -402,7 +402,7 @@ body.touch .ov-keys { display: none; }
 }
 @media (max-height: 520px) and (min-width: 641px) {       /* a phone on its side: the head on one line, the six numbers under the total, the buttons under those */
   #over { padding: 6px 12px calc(6px + var(--safe-b)); }
-  .rs-card { grid-template-areas: "head head" "score rows" "stats rows" "goal rows" "ask rows" "btns rows"; row-gap: 6px; padding-bottom: 8px; align-items: center; }
+  .rs-card { grid-template-areas: "head head" "score rows" "stats rows" "ask rows" "btns rows"; row-gap: 6px; padding-bottom: 8px; align-items: center; }
   .rs-head { grid-template-columns: auto auto 1fr; grid-template-areas: "title tag sub"; align-items: center; padding-top: 6px; padding-bottom: 7px; } .rs-head .ov-tag { align-self: center; font-size: 15px; } .rs-sub { margin: 0; font-size: 15px; }
   #over h2 { font-size: 27px; } .rs-grade { width: 72px; } .rs-grade b { font-size: 44px; } #ov-score { font-size: 34px; }
   .rs-rows li { padding: 2px 0; }
@@ -446,31 +446,12 @@ body.touch .ov-keys { display: none; }
 #forget:disabled { opacity: .45; cursor: default; }
 @media (max-width: 640px) { .rs-ask[data-mode="q"] { padding: 8px 8px 9px; } .ask-cap { font-size: 15px; letter-spacing: .1em; } .ask-b { min-height: 44px; padding: 0 2px; font-size: 10.5px; letter-spacing: .04em; } .ask-b kbd { display: none; } .ask-row { gap: 4px; } }
 @media (max-height: 520px) and (min-width: 641px) { .rs-ask[data-mode="q"] { padding: 5px 8px 6px; } .ask-q { gap: 4px; } .ask-cap { font-size: 13px; } .ask-b { min-height: 34px; font-size: 10.5px; letter-spacing: .04em; box-shadow: inset 0 -2px 0 var(--c); } .ask-b kbd { display: none; } .ask-note { display: none; } }
-/* the nitro button says whether the next burst gives a life back (data-heal="1"): a plus in the energy's green on its rim */
-.b-heal { position: absolute; left: -4%; top: -4%; display: none; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-weight: 700; font-size: calc(var(--u) * 1.15); line-height: 1; color: #0c1a00;
-  background: var(--acid); box-shadow: 0 0 0 1.5px #f4ffd0, 0 0 10px rgba(184, 255, 46, .8); }
-#turbo[data-heal="1"] .b-heal { display: grid; }
-#turbo[data-heal="0"] .b-heal { display: grid; color: #1a2226; background: #5a6b72; box-shadow: none; opacity: .75; }   /* not this burst: the plus is out */
-/* goals and records (js/goals.js): the goal on the home screen, while driving, in the pause menu and on the results screen; the record under each of the run's numbers */
-.home-goal, .rs-goal, .pz-goal { margin: 0; font-family: "VT323", monospace; letter-spacing: .08em; line-height: 1.1; color: var(--ink); text-shadow: 0 0 8px #000; }
-.home-goal[hidden], .rs-goal[hidden], .pz-goal[hidden] { display: none; }
-.home-goal span, .rs-goal > span:first-child, .pz-goal span { color: var(--cyan); margin-right: .7em; } #goal span { color: var(--cyan); font-size: .8em; letter-spacing: .14em; }
-.home-goal b, .rs-goal b, .pz-goal b { font-weight: 400; }
-.home-goal { font-size: calc(var(--u) * 1.5); }
-#goal { position: fixed; left: var(--gutter); top: 30%; transform-origin: 0 50%; display: grid; row-gap: 1px; visibility: hidden; pointer-events: none; white-space: nowrap; padding: .3em .8em .34em; border-radius: 6px; font-family: "VT323", monospace; font-size: calc(var(--u) * 1.5); letter-spacing: .08em; line-height: 1.1; color: var(--ink);
-  background: rgba(8, 2, 18, .74); box-shadow: 0 0 0 1px rgba(62, 244, 255, .4), 0 0 14px rgba(62, 244, 255, .18); }
-#goal b { font-weight: 400; }
-#goal[data-done="1"] { color: #fff; box-shadow: 0 0 0 1px var(--acid), 0 0 18px rgba(184, 255, 46, .45); } #goal[data-done="1"] span { color: var(--acid); }
-.pz-goal { font-size: 18px; text-align: center; } .pz-goal i, .rs-goal i { font-style: normal; color: var(--dim); margin-left: .8em; }
-.pz-goal[data-done="1"] i, .rs-goal[data-done="1"] i { color: var(--acid); text-shadow: 0 0 10px rgba(184, 255, 46, .6); }
-.rs-goal { grid-area: goal; font-size: clamp(15px, 2.5vh, 21px); display: flex; flex-wrap: wrap; align-items: baseline; padding: clamp(5px, 1vh, 9px) 12px; border-radius: 8px; background: rgba(62, 244, 255, .06); box-shadow: inset 0 0 0 1px rgba(62, 244, 255, .22); }
-.rs-goal .rg-next { margin-left: auto; padding-left: 1em; color: var(--dim); }
+/* the record under each of the run's numbers on the results screen (js/records.js) */
 .rs-stats em { font-style: normal; font-size: clamp(7px, 1.15vh, 9px); font-weight: 600; letter-spacing: .14em; color: rgba(185, 168, 220, .7); white-space: nowrap; min-height: 1.2em; }
 .rs-stats div[data-new="1"] { box-shadow: inset 0 0 0 1px rgba(184, 255, 46, .55), 0 0 12px rgba(184, 255, 46, .18); } .rs-stats div[data-new="1"] em { color: var(--acid); } .rs-stats div[data-new="1"] dd { color: #fff; }
 /* (three buttons on a phone: the rewind key gives up its round icon, and the two beside it stay on one line) */
-@media (max-width: 640px) { #over #retry, #over #home { flex: none; padding: 0 .6em; min-height: 50px; letter-spacing: .06em; white-space: nowrap; font-size: 12px; } #over .start .start-icon { display: none; } #over .start { padding: 0 12px; letter-spacing: .06em; font-size: 14px; } #over .start small { font-size: 14px; padding-left: 7px; } .rs-card .ov-btns { gap: 6px; }
-  .rs-goal { font-size: 16px; padding: 5px 9px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; } .rs-goal .rg-next { display: none; } .rs-goal i { margin-left: auto; padding-left: .6em; } }
+@media (max-width: 640px) { #over #retry, #over #home { flex: none; padding: 0 .6em; min-height: 50px; letter-spacing: .06em; white-space: nowrap; font-size: 12px; } #over .start .start-icon { display: none; } #over .start { padding: 0 12px; letter-spacing: .06em; font-size: 14px; } #over .start small { font-size: 14px; padding-left: 7px; } .rs-card .ov-btns { gap: 6px; } }
 @media (max-width: 640px) and (max-height: 700px) { .rs-stats em { display: none; } .rs-card { row-gap: 7px; } .rs-rows li { padding: 3px 0; } }
 @media (max-width: 380px) { #over #retry svg, #over #home svg { display: none; } }
-@media (max-height: 520px) and (min-width: 641px) { #over .start .start-icon { display: none; } #over .start { padding: 0 12px; letter-spacing: .1em; } #over #retry, #over #home { padding: 0 .7em; letter-spacing: .08em; white-space: nowrap; } .rs-card .ov-btns { gap: 8px; } .rs-goal { font-size: 15px; padding: 3px 8px; } }
+@media (max-height: 520px) and (min-width: 641px) { #over .start .start-icon { display: none; } #over .start { padding: 0 12px; letter-spacing: .1em; } #over #retry, #over #home { padding: 0 .7em; letter-spacing: .08em; white-space: nowrap; } .rs-card .ov-btns { gap: 8px; } }
 @media (max-height: 520px) and (min-width: 641px) and (max-width: 780px) { #over .start { padding: 0 9px; letter-spacing: .04em; font-size: 13px; } #over .start small { font-size: 13px; padding-left: 6px; } #over #retry, #over #home { padding: 0 .55em; font-size: 11px; } #over #retry svg, #over #home svg { display: none; } .rs-card .ov-btns { gap: 6px; } }
