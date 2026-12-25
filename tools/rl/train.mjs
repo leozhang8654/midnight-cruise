@@ -94,9 +94,13 @@ if (!isMainThread) {
   // in another "world" (another draw of the driver's lapses: one world is one piece of luck), and always beside the setting
   // the network would pick, in the same world, so that what is compared is the setting and not the luck. For the last few
   // the tree grows a second level: at the decision DEPTH on, other settings are tried there too, and that decision becomes a
-  // labelled one of its own. A setting's worth is counted to D2 + T2 decisions past the first step; beyond that it is the
-  // network's own estimate, which the runs' own returns teach (below).
-  const M1 = 11, M2 = 5, M3 = 2, WIDE = 3, D2 = 6, T2 = 8, TAU = 0.5, NSTEP = 16;
+  // labelled one of its own. A setting's worth is counted to D2 + T2 decisions past the first step (--tail: 28, as far as
+  // the look-ahead above, which for most of a run is to its end); beyond that it is the network's own estimate. That
+  // estimate is not to be leaned on: it has only ever seen strong drivers at high levels with little easing and weak ones
+  // the other way round, so it rates any state with less easing higher, whoever is driving. Counted to 14 decisions, as at
+  // first, the searches' results leaned on it for most of a run, said "take the easing away" and "raise the level", and a
+  // network taught by them lost sixteen marks in ten minutes (v9d, v9e).
+  const M1 = 11, M2 = 5, M3 = 2, WIDE = 3, D2 = 6, TAU = 0.5, NSTEP = 16; let T2 = 22;      // (T2: --tail less D2, set with each job)
   const gumbel = (rnd) => -Math.log(-Math.log(Math.max(1e-12, rnd())));
   const adv = (o, k) => { const c = split(k); let v = 0; for (let h = 0; h < c.length; h++) v += o[OFF[h] + c[h]]; return v; };
   const around = (k0) => { const c0 = split(k0), ks = []; for (let h = 0; h < HEADS.length; h++) for (let c = 0; c < HEADS[h]; c++) if (c !== c0[h]) { const cc = c0.slice(); cc[h] = c; ks.push(join(cc)); } return ks; };
@@ -158,7 +162,7 @@ if (!isMainThread) {
       if (j.ctl === 'fixed') { run.set(run.rate, run.ez); continue; }
       if (j.ctl === 'rules') { run.act(0); continue; }                    // (choice 0: both knobs as the rules would set them)
       const o = q(d.x);
-      if (rnd() < j.search) { if (tree) samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); if (tidy) tidy(); }
+      if (rnd() < j.search) { if (tree) { T2 = Math.max(1, j.tail - D2); samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); } else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); if (tidy) tidy(); }
       if (!roam && rnd() < j.eps) { roam = 3 + Math.floor(rnd() * 8); roamK = Math.floor(rnd() * NK); }
       const k = roam ? roamK : top(o, run.lastC); if (roam) roam--;
       if (tree) traj.push({ x: d.x, k, w: worth(o, run.lastC) });
@@ -215,7 +219,7 @@ if (!isMainThread) {
         // (several settings tried at one decision on the same luck: each setting's share is fitted to how it did against the
         // others; one tried in more worlds weighs more)
         let m = 0, sw = 0; for (let i = 0; i < n; i++) { const wi = w ? w[i] : 1; m += wi * g[i]; sw += wi; } m /= sw;
-        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const wi = w ? w[i] / 4 : 1, hb = wi * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += wi * Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / n; }
+        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const wi = w ? w[i] / 4 : 1, hb = wi * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += wi * (Math.abs(e) <= HUB ? 0.5 * e * e : HUB * (Math.abs(e) - HUB / 2)) / n; }
         seenA++;
         if (!rel) d[NQ] = huber(o[NQ] - m / V_SCALE) / BATCH;      // (the fan's look-aheads also say what the situation is worth; the tree's are worth only against each other)
         net.backward(acts, d, grad);
