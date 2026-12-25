@@ -21,7 +21,7 @@
 //   node tools/rl/train.mjs --minutes 180 --resume        carry on from tools/rl/out/ckpt.json
 //   node tools/rl/train.mjs --minutes 180 --init FILE     a new training that starts from the network in FILE (a ckpt.json, or
 //                                                         a policy as exported) and not from nothing: after a change of rules
-//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR --ratio R (learning steps for each lesson: 1)
+//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR --ratio R (learning steps for each lesson: 1) --lr L (step size: 5e-4) --ema E (share of each step taken by the slow network: 0.005)
 //   node tools/rl/train.mjs --sweep                       (also run at the end of a training) how far to trust the network over the rules
 //   node tools/rl/train.mjs --starts 0,2,3,4,5            the best network from each of these starting levels: where should a run start?
 //   node tools/rl/export.mjs                              tools/rl/out/best.json → js/dda-policy.js
@@ -193,7 +193,7 @@ if (!isMainThread) {
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), val = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
   const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), tail = +val('tail', 28), search = +val('search', 0.3), eps = +val('eps', 0.06), prior = +val('prior', 0.5);
   const STEPS_MAX = +val('steps-max', 1e9), MIN_BUF = +val('min-buf', 400);            // (look-aheads kept before the fitting starts)
-  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), RATIO = +val('ratio', 1), EMA = 0.005, teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
+  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), RATIO = +val('ratio', 1), EMA = +val('ema', 0.005), teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
   mkdirSync(out, { recursive: true });
   const rnd = rng32(seed0 + Date.now() % 1e6), net = new MLP(SIZES, rng32(seed0), 0.1), opt = new Adam(net.p.length, LR);
   // (the runs and the exam are driven by a slow-moving average of the network: steadier than the network of the moment)
@@ -274,6 +274,9 @@ if (!isMainThread) {
     if (!base) { base = { fixed: mark(of('fixed')), rules: mark(of('rules')), by: Object.fromEntries(Object.entries(table(of('rules'))).map(([k, v]) => [k, v.mark])) }; log({ kind: 'baseline', fixed: { score: base.fixed, styles: table(of('fixed')) }, rules: { score: base.rules, styles: table(of('rules')) } }); console.log(`\nthe marks to beat (out of 100): the game as it is ${base.fixed} · the rule-based controller ${base.rules}`); }
     const row = { t: Math.round((spent + (Date.now() - t0) / 1000) / 60), episodes, labelled, updates, loss: lastLoss, score, v4: mark4(mine), old: +(mark4(mine) * OLD_K()).toFixed(1), fixed: base.fixed, rules: base.rules, styles: table(mine) };
     writeFileSync(`${out}/policy-latest.json`, JSON.stringify(evalLeft.policy));
+    // (every network that sat an exam is kept, exam-MINUTE.json: the exam's roads are few and always the same, so the
+    // "best" on them is partly the luckiest; any of these can be examined on other roads with --sweep --params FILE)
+    writeFileSync(`${out}/exam-${row.t}.json`, JSON.stringify(Array.from(evalLeft.params, (v) => +v.toFixed(6))));
     // (kept as the best: the highest mark, less half of every mark by which a kind of driver falls more than FLOOR short of
     // what the rules give that kind: a network that does well on average by failing the weak is not the best)
     const short = base.by ? EVAL_STYLES.reduce((a, k) => a + Math.max(0, base.by[k] - FLOOR - row.styles[k].mark), 0) : 0, adj = +(score - short / 2).toFixed(1); row.adj = adj;
