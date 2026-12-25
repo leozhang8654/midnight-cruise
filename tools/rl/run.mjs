@@ -32,6 +32,7 @@ import { STYLES, C0 } from '../sim/drivers.mjs';
 //          run started (RL.CEIL in js/dda-rl.js), not against the game's hardest: no controller may be further up yet, so a
 //          run is not "too easy" for that. A slower climb than the rails allow still is. (VER 4 had no such opening:
 //          topOf() without a time gives its mark, and a Run adds both up, R4 beside the scores it hands out.)
+const KEPT = 12;
 export const REWARD = { VER: 5, TAU: 60, ZONE: [0.5, 1.2], OVER: 3, END: 10, FLIP: 0.5, FLIP_T: 30, MOVE: 0.02, GAMMA: 0.98, SCARCE: 0.1, OPEN: 60 };
 // h: hits a minute of late · top: 0 … 1, how near the game is to its hardest
 export const zone = (h, top = 0) => { const [a, b] = REWARD.ZONE; return h < a ? top + (1 - top) * h / a : h <= b ? 1 : Math.max(0, 1 - (h - b) / b); };
@@ -108,6 +109,9 @@ export class Run {
       if (this.mid) throw new Error('act() first');
       if (this.t >= until) return { x: null, r: 0, done: false, cut: true };
       const T = this.T, st = (this.st = tl.stateAt(T)), sk0 = this.sk0;
+      // (the simulation's once-a-second keepsakes: only the last few are ever gone back to, by a rewind; the rest would be
+      // copied with every fork of the run)
+      if (tl._ck.length > KEPT + 8) tl._ck.splice(1, tl._ck.length - 1 - KEPT);
       this.ob.sample(tl, T);
       for (const e of tl.gameEvents(this.gevAt, T)) { if (ATTACK.has(e.k)) this.met++; if (e.k === 'stumble' || e.k === 'crash' || e.k === 'bust') this.hitT.push(e.t - C0); }
       this.gevAt = T;

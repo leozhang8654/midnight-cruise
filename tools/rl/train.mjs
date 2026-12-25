@@ -21,23 +21,27 @@
 //   node tools/rl/train.mjs --minutes 180 --resume        carry on from tools/rl/out/ckpt.json
 //   node tools/rl/train.mjs --minutes 180 --init FILE     a new training that starts from the network in FILE (a ckpt.json, or
 //                                                         a policy as exported) and not from nothing: after a change of rules
-//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR
+//   options: --workers W --depth D --search P (share of decisions looked ahead at) --eps E --prior C --eval-every MIN --seed S --out DIR --ratio R (learning steps for each lesson: 1) --lr L (step size: 5e-4) --ema E (share of each step taken by the slow network: 0.005)
 //   node tools/rl/train.mjs --sweep                       (also run at the end of a training) how far to trust the network over the rules
 //   node tools/rl/train.mjs --starts 0,2,3,4,5            the best network from each of these starting levels: where should a run start?
 //   node tools/rl/export.mjs                              tools/rl/out/best.json → js/dda-policy.js
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { Worker, isMainThread, parentPort, threadId } from 'node:worker_threads';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { availableParallelism } from 'node:os';
 import { writeFileSync, readFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { MLP, Adam, rng32 } from './nn.mjs';
 import { RL, HEADS, OFF, NQ, NK, best, split, join, keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 
 // (--hidden 128,128,128: the widths of the layers in between. The worker threads are handed the same command line.)
 const ARGV = (n, d) => { const i = process.argv.indexOf('--' + n); return i >= 0 ? process.argv[i + 1] : d; };
 export const SIZES = [RL.N_OBS, ...String(ARGV('hidden', '48,48')).split(',').map(Number), NQ + 1];       // outputs: each setting of each knob (better or worse than average) + how good the situation is
+// (each worker tidies up before it holds this much: twenty of them left to themselves took 90 GB between them)
+const WORKER = { argv: process.argv.slice(2), resourceLimits: { maxOldGenerationSizeMb: 3072, maxYoungGenerationSizeMb: 64 } };
 export const V_SCALE = 10;                         // (the situation's worth is learned in tens)
 const here = dirname(fileURLToPath(import.meta.url));
 // the exam during training: named drivers on roads kept for it (neither the training roads nor the bench's)
@@ -90,9 +94,13 @@ if (!isMainThread) {
   // in another "world" (another draw of the driver's lapses: one world is one piece of luck), and always beside the setting
   // the network would pick, in the same world, so that what is compared is the setting and not the luck. For the last few
   // the tree grows a second level: at the decision DEPTH on, other settings are tried there too, and that decision becomes a
-  // labelled one of its own. A setting's worth is counted to D2 + T2 decisions past the first step; beyond that it is the
-  // network's own estimate, which the runs' own returns teach (below).
-  const M1 = 11, M2 = 5, M3 = 2, WIDE = 3, D2 = 6, T2 = 8, TAU = 0.5, NSTEP = 16;
+  // labelled one of its own. A setting's worth is counted to D2 + T2 decisions past the first step (--tail: 28, as far as
+  // the look-ahead above, which for most of a run is to its end); beyond that it is the network's own estimate. That
+  // estimate is not to be leaned on: it has only ever seen strong drivers at high levels with little easing and weak ones
+  // the other way round, so it rates any state with less easing higher, whoever is driving. Counted to 14 decisions, as at
+  // first, the searches' results leaned on it for most of a run, said "take the easing away" and "raise the level", and a
+  // network taught by them lost sixteen marks in ten minutes (v9d, v9e).
+  const M1 = 11, M2 = 5, M3 = 2, WIDE = 3, D2 = 6, TAU = 0.5, NSTEP = 16; let T2 = 22;      // (T2: --tail less D2, set with each job)
   const gumbel = (rnd) => -Math.log(-Math.log(Math.max(1e-12, rnd())));
   const adv = (o, k) => { const c = split(k); let v = 0; for (let h = 0; h < c.length; h++) v += o[OFF[h] + c[h]]; return v; };
   const around = (k0) => { const c0 = split(k0), ks = []; for (let h = 0; h < HEADS.length; h++) for (let c = 0; c < HEADS[h]; c++) if (c !== c0[h]) { const cc = c0.slice(); cc[h] = c; ks.push(join(cc)); } return ks; };
@@ -108,21 +116,33 @@ if (!isMainThread) {
     const o1 = q(a.x), b0 = top(o1, f.lastC), second = (b) => { const f2 = wide ? f.fork() : f, s2 = hold(f2, b, D2); return s2.x ? s2.G + s2.disc * drive(f2, s2.x, T2) : s2.G; };
     if (!wide) return a.G + a.disc * second(b0);
     const ks = [b0, ...around(b0).map((b) => [adv(o1, b) + TAU * gumbel(rnd), b]).sort((u, v) => v[0] - u[0]).slice(0, WIDE - 1).map((u) => u[1])], g = ks.map(second);
-    out.push({ x: a.x, ks, g, abs: 1 });
+    out.push({ x: a.x, ks, g, rel: 1 });
     return a.G + a.disc * g[0];
   };
   // → the labelled decisions the search found: the one the run stands at (every setting tried, with how often: w) and those of the second level
+  // (how far one world may speak for a setting: SWING marks either way. The fitting holds back an error beyond that anyway,
+  // so that one freak result cannot throw the network; but it sees the settings' averages, and a search tries again only
+  // what did well: a setting's lucky world was then watered down by its later ones and counted in full, its unlucky world
+  // ended the trying and was held back. Every move away from the setting in force came out better than it is, in every
+  // direction, and a network taught so turned its knobs half as often again (v9d to v9f). Held back world by world, before
+  // the search chooses, luck counts the same both ways.)
+  const SWING = 6, held = (v) => (v > SWING ? SWING : v < -SWING ? -SWING : v);
   const treeSearch = (run, x, o, k0, depth, rnd) => {
     const out = [], cand = around(k0).map((k) => ({ k, pri: adv(o, k) - adv(o, k0) + TAU * gumbel(rnd), d: 0, n: 0 })).sort((a, b) => b.pri - a.pri).slice(0, M1);
     let alive = cand, world = 0, q0 = 0;
-    const round = (wide) => { const r = probe(run, k0, world, depth, wide, rnd, out); q0 += r; for (const c of alive) { c.d += probe(run, c.k, world, depth, wide, rnd, out) - r; c.n++; } world++; };
+    const round = (wide) => { const r = probe(run, k0, world, depth, wide, rnd, out); q0 += r; for (const c of alive) { c.d += held(probe(run, c.k, world, depth, wide, rnd, out) - r); c.n++; } world++; };
     // (kept for the next round: the best by what they showed so far, the network's own guess counted as one more showing)
     const keep = (m) => { alive = alive.slice().sort((a, b) => (b.pri + b.d) / (1 + b.n) - (a.pri + a.d) / (1 + a.n)).slice(0, m); };
     round(false); keep(M2); round(false); keep(M3); round(true); round(true); q0 /= world;
-    out.push({ x, ks: [k0, ...cand.map((c) => c.k)], g: [q0, ...cand.map((c) => q0 + c.d / c.n)], w: [world, ...cand.map((c) => c.n)], abs: 1 });
+    out.push({ x, ks: [k0, ...cand.map((c) => c.k)], g: [q0, ...cand.map((c) => q0 + c.d / c.n)], w: [world, ...cand.map((c) => c.n)], rel: 1 });
     return out;
   };
   const tagOf = (st) => (typeof st === 'string' ? st : st.learn || st.swap ? 'shift' : st.dare ? 'dare' : st.lapse >= 0.1 ? 'weak' : 'steady');
+  // A look-ahead leaves copies of the run behind, and on a machine with a lot of memory the engine lets them lie until
+  // gigabytes have gathered in every worker (twenty workers: 90 GB). So each worker tidies up after every search itself.
+  let tidy = globalThis.gc || null;
+  if (!tidy) { try { v8.setFlagsFromString('--expose-gc'); tidy = vm.runInNewContext('gc'); } catch (_) { tidy = null; } }
+  const memOf = () => { const m = process.memoryUsage(); return [threadId, m.heapUsed, m.heapTotal, m.arrayBuffers, m.external]; };   // (what this worker itself holds)
   parentPort.on('message', (j) => {
     if (j === null) return process.exit(0);
     net.p.set(j.params); prior = j.prior || 0;
@@ -149,7 +169,7 @@ if (!isMainThread) {
       if (j.ctl === 'fixed') { run.set(run.rate, run.ez); continue; }
       if (j.ctl === 'rules') { run.act(0); continue; }                    // (choice 0: both knobs as the rules would set them)
       const o = q(d.x);
-      if (rnd() < j.search) { if (tree) samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); }
+      if (rnd() < j.search) { if (tree) { T2 = Math.max(1, j.tail - D2); samples.push(...treeSearch(run, d.x, o, top(o, run.lastC), j.depth, rnd)); } else samples.push({ x: d.x, ...lookAhead(run, top(o, run.lastC), j.depth, j.tail) }); if (tidy) tidy(); }
       if (!roam && rnd() < j.eps) { roam = 3 + Math.floor(rnd() * 8); roamK = Math.floor(rnd() * NK); }
       const k = roam ? roamK : top(o, run.lastC); if (roam) roam--;
       if (tree) traj.push({ x: d.x, k, w: worth(o, run.lastC) });
@@ -162,17 +182,18 @@ if (!isMainThread) {
       while (i < T && i < t + NSTEP && traj[i].r !== undefined) { G += disc * traj[i].r; disc *= REWARD.GAMMA; if (traj[i].end) { end = true; break; } i++; }
       if (i === t && !end) continue;
       if (!end) { if (i >= T) continue; G += disc * traj[i].w; }
-      samples.push({ x: traj[t].x, ks: [traj[t].k], g: [G], abs: 1, own: 1 });
+      samples.push({ x: traj[t].x, ks: [traj[t].k], g: [G], own: 1 });
     }
     const r = run.result();
-    parentPort.postMessage({ id: j.id, kind: j.kind, ctl: j.ctl, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
+    if (tidy) tidy();
+    parentPort.postMessage({ tidy: !!tidy, mem: memOf(), id: j.id, kind: j.kind, ctl: j.ctl, seed: j.seed, prior, name: typeof j.style === 'string' ? j.style : null, samples, tag: tagOf(style), R, R4: run.R4, n, heat: n ? heat / n : 0, ms: Date.now() - t0, secs: j.secs, lv0: lv0 || 0, ...r, rate: run.rate, ease: run.ease, sup: run.ez[3] });
   });
 } else {
   RefRun = (await import('./run.mjs')).Run;
   const args = process.argv.slice(2), has = (n) => args.includes('--' + n), val = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
   const minutes = +val('minutes', 10), nW = +val('workers', Math.max(1, availableParallelism())), depth = +val('depth', 8), tail = +val('tail', 28), search = +val('search', 0.3), eps = +val('eps', 0.06), prior = +val('prior', 0.5);
   const STEPS_MAX = +val('steps-max', 1e9), MIN_BUF = +val('min-buf', 400);            // (look-aheads kept before the fitting starts)
-  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), EMA = 0.005, teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
+  const FLOOR = 3, evalEvery = +val('eval-every', 10), out = val('out', `${here}/out`), seed0 = +val('seed', 20261221), BATCH = 256, BUF = 80000, LR = +val('lr', 5e-4), RATIO = +val('ratio', 1), EMA = +val('ema', 0.005), teacher = val('teacher', 'fan'), WD = +val('wd', 0), GATE = +val('gate', 0);
   mkdirSync(out, { recursive: true });
   const rnd = rng32(seed0 + Date.now() % 1e6), net = new MLP(SIZES, rng32(seed0), 0.1), opt = new Adam(net.p.length, LR);
   // (the runs and the exam are driven by a slow-moving average of the network: steadier than the network of the moment)
@@ -188,38 +209,52 @@ if (!isMainThread) {
   // fit the network to the look-ahead results: a few handfuls drawn from everything kept
   const learn = (steps) => {
     if (buf.length < MIN_BUF) return null;
-    const grad = new Float64Array(net.p.length), d = new Float64Array(NQ + 1); let loss = 0;
+    const grad = new Float64Array(net.p.length), d = new Float64Array(NQ + 1); let loss = 0, seenA = 0;
     for (let s = 0; s < steps; s++) {
       grad.fill(0);
       for (let b = 0; b < BATCH; b++) {
-        const { x, ks, g, w, abs } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length; let m = 0; for (let i = 0; i < n; i++) m += g[i] / n;
+        const { x, ks, g, w, rel } = buf[Math.floor(rnd() * buf.length)], acts = [], o = net.forward(x, acts), n = ks.length;
         d.fill(0);
-        // (a decision labelled by the tree search or by the run itself: each setting's worth as it stands, the situation's
-        // worth and the settings' shares fitted together; a setting tried in more worlds weighs more)
-        if (abs) {
-          for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = o[NQ] * V_SCALE - g[i]; for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const hb = (w ? w[i] / 4 : 1) * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; d[NQ] += hb / V_SCALE; loss += Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / BATCH / n; }
+        // (a run's own lesson, one setting and what came of it: that tells what the situation is worth, and nothing about the
+        // setting. Fitted into the setting's share as well, as the first v9 did, a run that went badly marked down whatever
+        // was set at the time, which was mostly "as the rules have it": the network learned to turn every knob away from that.)
+        if (n === 1) {
+          const c = split(ks[0]); let e = o[NQ] * V_SCALE - g[0]; for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]];
+          d[NQ] = huber(e) / BATCH / V_SCALE;
           net.backward(acts, d, grad); continue;
         }
-        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const hb = huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += Math.min(0.5 * e * e, HUB * (Math.abs(e) - HUB / 2)) / BATCH / n; }
-        d[NQ] = huber(o[NQ] - m / V_SCALE) / BATCH;
+        // (several settings tried at one decision on the same luck: each setting's share is fitted to how it did against the
+        // others; one tried in more worlds weighs more)
+        let m = 0, sw = 0; for (let i = 0; i < n; i++) { const wi = w ? w[i] : 1; m += wi * g[i]; sw += wi; } m /= sw;
+        for (let i = 0; i < n; i++) { const c = split(ks[i]); let e = -(g[i] - m); for (let h = 0; h < c.length; h++) e += o[OFF[h] + c[h]]; const wi = w ? w[i] / 4 : 1, hb = wi * huber(e) / BATCH; for (let h = 0; h < c.length; h++) d[OFF[h] + c[h]] += hb; loss += wi * (Math.abs(e) <= HUB ? 0.5 * e * e : HUB * (Math.abs(e) - HUB / 2)) / n; }
+        seenA++;
+        if (!rel) d[NQ] = huber(o[NQ] - m / V_SCALE) / BATCH;      // (the fan's look-aheads also say what the situation is worth; the tree's are worth only against each other)
         net.backward(acts, d, grad);
       }
       opt.step(net.p, grad, 5, WD); updates++;
       for (let i = 0; i < slow.length; i++) slow[i] += EMA * (net.p[i] - slow[i]);
     }
-    return loss / steps;
+    return seenA ? loss / seenA : 0;      // (the settings' fit, per labelled decision)
   };
   // (--learner mlx: the fitting is done by tools/rl/learner_mlx.py on the Mac's GPU, in a process of its own: the same loss
   // and step as learn() above. The runs' lessons are passed to it as they come, and its network comes back after each lot.)
-  let py = null;
+  let py = null, tidyOn = null; const held = new Map();
+  // The memory the system counts against the whole trainer, beside what the workers say they hold themselves (their
+  // heaps in use and reserved, and their buffers): on some systems the first also counts pages already given back.
+  const memLine = () => { const G = (v) => (v / 2 ** 30).toFixed(1), t = [0, 0, 0]; for (const m of held.values()) { t[0] += m[1]; t[1] += m[2]; t[2] += m[3]; }
+    return `${G(process.memoryUsage().rss)} GB counted (${held.size} workers hold: heaps ${G(t[0])} of ${G(t[1])} GB, buffers ${G(t[2])} GB)`; };
   if (val('learner', 'js') === 'mlx' && !has('sweep') && !has('starts')) {
     if (teacher !== 'tree') throw new Error('--learner mlx goes with --teacher tree');
-    py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
+    py = spawn(val('python', 'python3'), ['-u', `${here}/learner_mlx.py`, '--sizes', SIZES.join(','), '--heads', HEADS.join(','), '--lr', LR, '--wd', WD, '--batch', BATCH, '--buf', BUF, '--min-buf', MIN_BUF, '--ratio', RATIO, '--steps-max', Math.min(STEPS_MAX, 1e6), '--ema', EMA, '--seed', seed0 % 100000], { stdio: ['pipe', 'pipe', 'inherit'] });
     py.on('exit', (c) => { if (c) { console.error(`the MLX learner stopped (${c})`); process.exit(1); } });
     createInterface({ input: py.stdout }).on('line', (line) => { const m = JSON.parse(line); if (m.ready) return console.log(`learning on MLX (${m.device})`); net.p.set(m.p); slow.set(m.slow); updates = m.steps; lastLoss = m.loss; });
     py.stdin.write(JSON.stringify({ set: Array.from(net.p), only: 1 }) + '\n');
   }
-  const teach = (samples) => { if (!py) return learn(Math.max(2, Math.min(STEPS_MAX, samples.length))); py.stdin.write(JSON.stringify({ s: samples.map((q) => ({ x: Array.from(q.x), c: q.ks.map(split), g: q.g, w: q.w || null })) }) + '\n'); return null; };
+  // (every lesson is also written down, one a line, with the number of the run it came from: tools/rl/fitcheck_mlx.py reads
+  // them to see how well a network fitted to some of them does on the rest. --no-lessons: leave that out)
+  const r5 = (v) => Math.round(v * 1e5) / 1e5, KEEP_LESSONS = !has('no-lessons');
+  const note = (samples) => { if (KEEP_LESSONS && samples.length) appendFileSync(`${out}/lessons.jsonl`, samples.map((q) => JSON.stringify({ r: episodes, x: Array.from(q.x, r5), c: q.ks.map(split), g: q.g.map(r5), w: q.w || null })).join('\n') + '\n'); };
+  const teach = (samples) => { note(samples); if (!py) return learn(Math.max(2, Math.min(STEPS_MAX, Math.round(samples.length * RATIO)))); py.stdin.write(JSON.stringify({ s: samples.map((q) => ({ x: Array.from(q.x), c: q.ks.map(split), g: q.g, w: q.w || null })) }) + '\n'); return null; };
   const save = () => { writeFileSync(`${out}/ckpt.json`, JSON.stringify({ params: Array.from(net.p), slow: Array.from(slow), base, episodes, labelled, updates, best, spent: spent + (Date.now() - t0) / 1000 })); };
   const policyOf = () => { const m = new MLP(SIZES); m.p.set(slow); const j = m.toJSON(4), L = j.layers[j.layers.length - 1]; L.w = L.w.slice(0, NQ * L.n); L.b = L.b.slice(0, NQ); L.m = NQ; return { ...j, prior }; };
   let t0 = Date.now(), endAt = t0 + minutes * 60000, lastMsg = t0;
@@ -239,6 +274,9 @@ if (!isMainThread) {
     if (!base) { base = { fixed: mark(of('fixed')), rules: mark(of('rules')), by: Object.fromEntries(Object.entries(table(of('rules'))).map(([k, v]) => [k, v.mark])) }; log({ kind: 'baseline', fixed: { score: base.fixed, styles: table(of('fixed')) }, rules: { score: base.rules, styles: table(of('rules')) } }); console.log(`\nthe marks to beat (out of 100): the game as it is ${base.fixed} · the rule-based controller ${base.rules}`); }
     const row = { t: Math.round((spent + (Date.now() - t0) / 1000) / 60), episodes, labelled, updates, loss: lastLoss, score, v4: mark4(mine), old: +(mark4(mine) * OLD_K()).toFixed(1), fixed: base.fixed, rules: base.rules, styles: table(mine) };
     writeFileSync(`${out}/policy-latest.json`, JSON.stringify(evalLeft.policy));
+    // (every network that sat an exam is kept, exam-MINUTE.json: the exam's roads are few and always the same, so the
+    // "best" on them is partly the luckiest; any of these can be examined on other roads with --sweep --params FILE)
+    writeFileSync(`${out}/exam-${row.t}.json`, JSON.stringify(Array.from(evalLeft.params, (v) => +v.toFixed(6))));
     // (kept as the best: the highest mark, less half of every mark by which a kind of driver falls more than FLOOR short of
     // what the rules give that kind: a network that does well on average by failing the weak is not the best)
     const short = base.by ? EVAL_STYLES.reduce((a, k) => a + Math.max(0, base.by[k] - FLOOR - row.styles[k].mark), 0) : 0, adj = +(score - short / 2).toFixed(1); row.adj = adj;
@@ -254,8 +292,10 @@ if (!isMainThread) {
   // its own, once for each margin in PRIORS (0 = the network's word alone; the larger, the closer to the rules), and the rules
   // sit it too. Taken: the margin with the best mark among those that leave no kind of driver worse off than under the rules
   // (by more than SLACK marks). It is written into best.json as `prior`.
-  // (--params FILE: another network than the best, e.g. ckpt.json, is examined and best.json is left alone · --sweep-seeds N: roads per kind of driver)
-  const PRIORS = [0, 0.5, 1, 1.5, 2, 3], SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: +val('sweep-seeds', 40) }, (_, k) => 900001 + k * 130003);
+  // (--params FILE: another network than the best, e.g. ckpt.json, is examined and best.json is left alone · --sweep-seeds N: roads per kind of driver
+  // · --sweep-skip K: leave out the first K of those roads, to check a choice made on them on roads it has not seen · --margins a,b: only these
+  // · every run's mark is kept in OUT/sweep-runs.json, so that two networks can be compared road by road: tools/rl/pairs.mjs)
+  const PRIORS = val('margins', '0,0.5,1,1.5,2,3').split(',').map(Number), SLACK = 1.5, SWEEP_SEEDS = Array.from({ length: +val('sweep-seeds', 40) }, (_, k) => 900001 + (k + +val('sweep-skip', 0)) * 130003);
   const sweep = async () => {
     const src = val('params', `${out}/best-params.json`), own = !has('params');
     if (!existsSync(src)) return;
@@ -265,12 +305,13 @@ if (!isMainThread) {
     await new Promise((done) => {
       let left = nW;
       for (let w = 0; w < nW; w++) {
-        const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
+        const wk = new Worker(fileURLToPath(import.meta.url), WORKER), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
         wk.on('message', (r) => { got.push(r); feed(); }); wk.on('exit', () => { if (--left === 0) done(); }); wk.on('error', (e) => { console.error(e); process.exit(1); });
         feed();
       }
     });
     if (got.length !== n) return;
+    writeFileSync(`${out}/sweep-runs.json`, JSON.stringify(got.map((r) => ({ c: r.ctl === 'rules' ? -1 : r.prior, k: r.name, seed: r.seed, m: +(100 * r.R / FULL(EVAL_SECS)).toFixed(2), a: r.final === null ? 1 : 0 }))));
     const of = (c) => got.filter((r) => (c < 0 ? r.ctl === 'rules' : r.ctl === 'net' && r.prior === c)), rules = { score: mark(of(-1)), v4: mark4(of(-1)), styles: table(of(-1)) };
     const rows = PRIORS.map((c) => ({ c, score: mark(of(c)), v4: mark4(of(c)), styles: table(of(c)) })), safe = rows.filter((r) => EVAL_STYLES.every((k) => r.styles[k].mark >= rules.styles[k].mark - SLACK));
     const pick = (safe.length ? safe : rows).reduce((a, b) => (b.score >= a.score ? b : a));      // (a tie goes to the larger margin)
@@ -290,7 +331,7 @@ if (!isMainThread) {
     await new Promise((done) => {
       let left = nW;
       for (let w = 0; w < nW; w++) {
-        const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
+        const wk = new Worker(fileURLToPath(import.meta.url), WORKER), feed = () => wk.postMessage(jobs.length ? { ...jobs.pop(), id: 0, params } : null);
         wk.on('message', (r) => { got.push(r); feed(); }); wk.on('exit', () => { if (--left === 0) done(); }); wk.on('error', (e) => { console.error(e); process.exit(1); });
         feed();
       }
@@ -306,7 +347,7 @@ if (!isMainThread) {
   console.log(`training for ${minutes} min on ${nW} workers · look-ahead ${depth}+${tail} decisions deep at ${search * 100}% of decisions → ${out}`);
   await new Promise((done) => {
     for (let w = 0; w < nW; w++) {
-      const wk = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2) }); live++;
+      const wk = new Worker(fileURLToPath(import.meta.url), WORKER); live++;
       const feed = () => {
         if (!stopping && !evalLeft.n && Date.now() >= nextEval) { nextEval = Date.now() + evalEvery * 60000; startEval(); }
         if (evalLeft.length) { const j = evalLeft.pop(); return wk.postMessage({ ...j, id: id++, params: evalLeft.params }); }
@@ -317,11 +358,11 @@ if (!isMainThread) {
         // (the training's minutes are minutes at work: if the machine slept or the training was paused, the clock is put back by that much)
         { const now = Date.now(), gap = now - lastMsg; lastMsg = now; if (gap > 120000) { t0 += gap; endAt += gap; nextEval += gap; lastLine += gap; console.log(`(paused for ${Math.round(gap / 60000)} min: not counted)`); } }
         if (r.kind === 'eval') { evalGot.push(r); if (evalGot.length === evalLeft.n) endEval(); return feed(); }
-        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r);
+        episodes++; labelled += r.samples.reduce((a, x) => a + (x.own ? 0 : 1), 0); seen(r); tidyOn = r.tidy; if (r.mem) held.set(r.mem[0], r.mem);
         for (const s of r.samples) { if (buf.length < BUF) buf.push(s); else { buf[bufAt] = s; bufAt = (bufAt + 1) % BUF; } }
         const l = teach(r.samples); if (l !== null) lastLoss = +l.toFixed(4);
         recent.push(100 * r.R / (OLD_FULL(r.secs) * OLD_K())); if (recent.length > 200) recent.shift();
-        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)}`); save(); }
+        if (Date.now() - lastLine > 60000) { lastLine = Date.now(); console.log(`${Math.round((Date.now() - t0) / 60000)} min · ${episodes} runs · ${labelled} look-aheads · loss ${lastLoss} · recent score ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} · memory ${memLine()}${tidyOn === false ? ' (the workers cannot tidy up)' : ''}`); save(); }
         feed();
       });
       wk.on('exit', () => { if (--live === 0) done(); });
