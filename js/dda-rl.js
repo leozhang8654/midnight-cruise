@@ -34,10 +34,7 @@ export const RL = {
   // … and higher for a driver the runs before showed to be good (keepLv below; the browser remembers, js/main.js): a level
   // for every 1 / per points of the observer's rating over `from`, up to `max`. Only a run of `secs` s and a rating the
   // observer is sure of (`conf`) count, and each run moves what is remembered half of the way.
-  // (Until 2026-12-25 it was a level for every 3.3 points and 10 at most: a skilled driver then started near level 8 and spent
-  // the first minutes of every run climbing to where the game begins to ask anything. Now near 16; a weak driver's start is
-  // as it was, and a middling one's a few levels up, with no more runs ending in the first minute.)
-  KEEP: { from: 55, per: 0.6, max: 18, conf: 0.9, secs: 45 },
+  KEEP: { from: 55, per: 0.3, max: 10, conf: 0.9, secs: 45 },
   // the rails (see rails() below): seconds without a hit before anything is made harder, seconds between two steps of taking the
   // easing away, seconds a pace that came down stays down, and the fastest climb allowed: [seconds into the run, level] (the
   // design's levels for an expert), looked CEIL_AHEAD s ahead
