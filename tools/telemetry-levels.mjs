@@ -1,9 +1,12 @@
 // How often do real players get hit, level by level? From the collected run statistics (server/ · GET /v1/export).
 //   node tools/telemetry-levels.mjs runs.ndjson [--since 2026-12-23]
-// The simulated drivers the difficulty controller is trained on get hit about as often on a hard level as on an easy one
-// (a middling one: 0.6 hits a minute at levels 0–4, 1.0 at levels 10–18), while one kind of driver differs from another
-// twenty-five times over. If real players are like that, the level is a weak lever; if their hits rise steeply with the
-// level, the simulated drivers are wrong and want fitting to these numbers. This prints what the runs say:
+// The simulated drivers the difficulty controller is trained on get hit only a little more often on a hard level than on
+// an easy one (a middling one, held at a level with no easing: 0.8 hits a minute at levels 0–4, 1.1 at levels 10–18), while
+// one kind of driver differs from another twenty-five times over. If real players are like that, the level is a weak
+// lever; if their hits rise steeply with the level, the simulated drivers are wrong and want fitting to these numbers.
+// A run that climbs overstates what the level alone does (its first seconds are free of traffic, its later minutes carry
+// more police), so what real runs show is to be set beside simulated runs summed the same way: the last line printed
+// gives those, for the fixed climb from level 0. This prints what the runs say:
 //   · hits a minute of play in each band of levels, all runs together (better players reach the high bands, so this alone
 //     says little about what the level does)
 //   · the same within players: for everyone with enough play both low and high, their own hits a minute high against low
@@ -71,4 +74,6 @@ for (const group of ['public', 'testers']) {
     console.log(`  within runs (${C.length} runs that climbed 6+ levels): first third ${rate(a[0], a[1])} hits a minute at level ${(a[2] / (a[1] * 60)).toFixed(1)} on average, last third ${rate(b[0], b[1])} at level ${(b[2] / (b[1] * 60)).toFixed(1)}`);
   } else console.log('  within runs: no run climbed 6+ levels');
 }
-console.log('\nFor comparison, the simulated drivers held at a level (no easing), hits a minute at levels 0–4 → 10–18: novice 1.7 → 2.3 · average 0.6 → 1.0 · skilled 0.2 → 0.3 · expert 0.1 → 0.1 · daredevil 1.0 → 1.3 · planner 0.6 → 0.9.');
+// (measured 2026-12-25 at game revision 53: 20 roads a kind on the fixed climb, 30 runs a side at held levels 0, 2, 4 against 10, 14, 18)
+console.log(`\nFor comparison, simulated drivers on the fixed climb from level 0, summed the same way: hits a minute under level ${LOW} → from level ${HIGH} on: novice 1.6 → 3.2 · average 0.7 → 1.1 · skilled 0.2 → 0.4 · expert 0.0 → 0.2 · daredevil 1.3 → 2.1 · planner 0.5 → 1.0.`);
+console.log('(Held at one level with no easing the same drivers go 2.0 → 2.5 · 0.8 → 1.1 · 0.3 → 0.4 · 0.1 → 0.2 · 0.9 → 1.4 · 0.9 → 1.1: a run that climbs overstates what the level alone does.)');
