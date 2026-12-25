@@ -218,7 +218,7 @@ function frame(p) {
   syncClock(p);
   if (!frozen) ui.pump();
   const T = now();
-  if (!frozen) { ui.announce(T); ui.tally(T); ui.goals(T); }
+  if (!frozen) { ui.announce(T); ui.tally(T); }
   if (!frozen && telemetry && !telErr) { try { telemetry.sample(tl, T, dt); } catch (e) { telErr = true; console.warn('telemetry stopped', e); } }   // (before the skill observer, so a run that just ended is summarised whole)
   if (!frozen && !skillErr) { try { skill.sample(tl, T); if (dda) ddaStep(); monitor.update(p); } catch (e) { skillErr = true; console.warn('skill observer stopped', e); ddaSafe(); } }   // (it must never take the game down)
   let s;
