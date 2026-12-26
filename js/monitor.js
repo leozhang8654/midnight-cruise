@@ -42,7 +42,9 @@ export class Monitor {
       const d = this.dda;
       row('动态难度', d.kind === '2' ? '开启 · 强化学习' : '开启 · 规则 (?dda=1)');
       row('升级速度', `×${d.rate.toFixed(2)}${d.brake ? '  (连续被撞，减半)' : ''}`);
-      if (d.sp !== undefined) row('车速增长', d.sp > 0 ? `×${d.sp.toFixed(2)}` : d.sp < 0 ? `回落 ×${(-d.sp).toFixed(2)}` : '保持不变');      // (the learned controller sets the pace of the road speed with the level's)
+      if (d.sp !== undefined) row('车速增长', (d.sp > 0 ? `×${d.sp.toFixed(2)}` : d.sp < 0 ? `回落 ×${(-d.sp).toFixed(2)}` : '保持不变') + (d.spMode === 0 ? '  (?speed=0：只随路程)' : ''));      // (the learned controller sets the pace of the road speed with the level's)
+      // (the try-out ?speed=2: on a clean streak the speed runs ahead of the level; how far ahead the streaks have put it, in levels' worth)
+      if (d.spMode === 2) row('　连续无碰撞加速', `${d.ex > 0 ? `+${d.ex.toFixed(2)}` : d.ex < 0 ? `收回 ${(-d.ex).toFixed(2)}` : '无'} · 领先 ${(d.lead / 20).toFixed(1)} 级`);
       row('道路放松', `${Math.round(d.ease * 100)}%`);
       // (the learned controller sets the four parts of the easing apart; the supply can also be made scarce)
       if (d.ez) { const pc = (v) => `${Math.round(v * 100)}%`; row('　看清时间 / 车距 / 警察', `${pc(d.ez[0])} / ${pc(d.ez[1])} / ${pc(d.ez[2])}`); row('　补给', d.ez[3] < 0 ? `收紧 ${pc(-d.ez[3])}` : d.ez[3] > 0 ? `放宽 ${pc(d.ez[3])}` : '正常'); }

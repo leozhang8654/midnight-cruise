@@ -218,7 +218,9 @@ export class Telemetry {
         // for judging a difficulty controller on real runs the way training judges it on simulated ones (all in seconds of
         // game time): each hit, each rewind (where the run picked up again), each change of the knobs as [t, pace, ease]
         // (none = the fixed climb throughout), and which trained network was driving them (the learned controller only)
-        hit_t: R.hitT, rewind_t: R.rwT, knobs: R.knobs.length ? R.knobs : null, policy: policyId(dda) },
+        // (speed_mode: how the learned controller was setting the road speed, MC.dda.speed: 1 with the level, as the game is
+        // played; 0 and 2 are the ways that can be tried with ?speed=; null under the rules or the fixed climb)
+        hit_t: R.hitT, rewind_t: R.rwT, knobs: R.knobs.length ? R.knobs : null, policy: policyId(dda), speed_mode: dda && (dda.speed === 0 || dda.speed === 1 || dda.speed === 2) ? dda.speed : null },
       metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: dda && dda.log ? dda.log() : null,
     };
     // keep it small. The controller's own log goes first (stats.knobs says the same, shorter), then the timeline.

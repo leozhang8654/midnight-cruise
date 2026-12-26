@@ -6,10 +6,12 @@
 //   5. the rails hold whatever the network wants: one that always asks for the fastest pace and no easing still waits after
 //      a hit, takes the easing away slowly, raises the pace a step at a time and keeps under the fastest climb of the design
 //   6. the road speed goes with the level: the pace the level is given, the speed is given too (a hold where the level comes down)
+//   7. the other ways the road speed can be set for a try-out (speedPace: left to the distance driven; ahead of the level on a
+//      clean streak) do what they say, in the game and on the training ground alike
 import { Run } from './run.mjs';
 import { MLP, rng32 } from './nn.mjs';
 import { drive } from '../sim/drivers.mjs';
-import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved, speedFor } from '../../js/dda-rl.js';
+import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved, speedFor, speedPace } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 import { keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 import { inputsOf } from '../../js/telemetry.js';
@@ -72,6 +74,34 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   const DOWN = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] }, ob = new SkillObserver(), rl = new DdaRl(ob, DOWN); let low = Infinity, sp = null, fell = 0;
   const a = drive(1000, 120, 'average', { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); if (rl.rate < 0) { fell++; sp = rl.sp; low = Math.min(low, o.g.spR ?? 1); } return r; } }) } });
   ok(fell > 10 && sp === 0 && low === 0 && a.lvEnd < 1, `a level brought down leaves the car the speed it has (level ${a.lvEnd} at the end, the speed held)`);
+}
+{
+  // the road speed in the other ways it can be set (speedPace: the page's ?speed=0 and ?speed=2)
+  const g3 = { lives: 3 }, g1 = { lives: 1 }, L = RL.LEAD, near = (a, b) => Math.abs(a - b) < 1e-9;
+  ok(speedPace(0, 2.5, 7, 1, 99, 99, g3).join() === '1,0,0' && speedPace(1, 2.5, 7, 1, 99, 99, g3).join() === '2.5,0,0' && speedPace(1, -3, 7, 1, 99, 99, g3).join() === '0,0,0', 'left to the distance driven the speed keeps its usual pace; with the level it has the level\'s, and no lead either way');
+  // a clean streak from the start of a run, a hit at 100 s, clean again: [t, the speed's pace, the lead, the raise]
+  let lead = 0, ex = 0, sp; const seen = [];
+  for (let t = 10; t <= 160; t += 5) { [sp, lead, ex] = speedPace(2, 1, lead, ex, t < 100 ? Infinity : t - 100, t, g3); seen.push([t, sp, lead, ex]); }
+  const at = (t) => seen.find((r) => r[0] === t), full = L.after + 5 * (L.max / L.step - 1);
+  ok(at(L.after - 5)[1] === 1 && at(L.after)[1] === 1 + L.step && at(full)[1] === 1 + L.max && at(95)[1] === 1 + L.max && at(95)[2] > 0, `on a clean streak the speed runs ahead of the level: nothing for ${L.after} s, then a step at a time up to +${L.max} (${at(100)[2] / 20} levels' worth ahead after 100 s)`);
+  ok(at(100)[3] === -L.back && at(100)[1] === 1 - L.back && at(110)[3] === -L.back && at(115)[3] === 0 && at(115)[1] === 1 && at(120)[3] === L.step && near(at(100)[2] - at(115)[2], 15 * L.back), 'a hit ends the streak, and for the seconds after it the speed gives some of the lead back; then the next streak begins');
+  ok(near(speedPace(2, 1, 4, 0, 3, 50, g3)[2], -0.8) && speedPace(2, 1, 0, -0.8, 8, 55, g3).join() === '1,0,0' && speedPace(2, 1, 0, 0, 3, 50, g3).join() === '1,0,0', 'no more is given back than the streaks had added: without a lead a hit takes no speed away');
+  ok(speedPace(2, 1, 0, 0, Infinity, 100, g1).join() === '1,0,0' && speedPace(2, 0, 0, 0, Infinity, 100, g3).join() === '0,0,0' && speedPace(2, -3, 0, 0, Infinity, 100, g3).join() === '0,0,0', 'no running ahead on the last life, nor while the level is held or coming down');
+  ok(speedPace(2, 3, 0, 1.5, Infinity, 100, g3).join() === `${RL.SPEED[1]},7.5,${RL.SPEED[1] - 3}`, 'the fastest pace there is cuts the raise short, and the lead counts what was in fact added');
+  // whatever comes (hits at any time, the level's pace anywhere, the last life): the lead is never under nothing
+  const rnd = rng32(77); let low = 0, age = Infinity, ld = 0, e = 0, tot = 0;
+  for (let t = 10; t < 20000; t += 5) { if (rnd() < 0.08) age = 0; else age += 5; tot += e * 5; const r = speedPace(2, [-3, 0, 0.5, 1, 2, 4][Math.floor(rnd() * 6)], ld, e, age, t, rnd() < 0.2 ? g1 : g3); ld = r[1]; e = r[2]; low = Math.min(low, tot, ld); }
+  ok(low > -1e-6 && tot > 0, 'through 4,000 decisions of hits and paces at random the speed never gives back more than the streaks added');
+}
+// … and in the game and on the training ground: the same run either way, with the speed set as the way says
+for (const [mode, style, seed] of [[0, 'expert', 1000], [2, 'expert', 1000], [2, 'novice', 1000], [2, 'touch', 24757]]) {
+  const ob = new SkillObserver(), rl = new DdaRl(ob, P, { speed: mode }); let sets = 0, ahead = 0, back = 0, under = false, last = null, told = true;
+  const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) { sets++; told &&= r.speed === rl.sp; } if (rl.ex > 0) ahead++; if (rl.ex < 0) back++; under ||= rl.lead < 0; last = o.g; return r; } }) } });
+  const run = new Run({ seed, style, speed: mode });
+  for (;;) { const d = run.toDecision(150); if (d.done || d.cut) break; run.act(best(values(P, d.x), P.prior, run.lastC)); }
+  const b = run.result(), g = run.st.g;
+  if (mode === 0) ok(same(a, b) && sets === 0 && last.spR === 1 && last.so === 0 && g.spR === 1 && g.so === 0, `${style} ${seed}, speed left to the distance driven: the controller never touches it (practice run = bench driver)`);
+  else ok(same(a, b) && told && !under && sets > 0 && (style !== 'expert' || ahead > 0) && Math.abs(run.lead - rl.lead) < 1e-9, `${style} ${seed}, speed ahead on a clean streak: practice run = bench driver (${sets} speed settings, ${b.hits} hits, lead ${(rl.lead / 20).toFixed(1)} levels' worth at the end${back ? ', some given back' : ''})`);
 }
 {
   // the margin holds a knob to the choice it is on, whichever that is (and to the rules' at the start of a run)
