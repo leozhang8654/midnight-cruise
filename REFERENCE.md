@@ -184,7 +184,7 @@ Every frame is a pure function of scene time, the seed, the viewport and the eve
 | `?script=canonical` | Replay the canonical sequence live: the intro, a recorded clean drive with the nitro charged by the energy and fired twice, the four presets, a music pause, then the home screen and a second start, which opens with the intro again |
 | `?seed=7` | Pin the traffic seed (each visit otherwise gets a random one, stored in its start event) |
 | `?free=1` | Free cruise: no traffic, no police and no game over; a nitro charge comes back 7 s after you use one |
-| `?dda=0` / `?dda=1` / `?dda=2` | Difficulty: the fixed climb / the rule-based controller / the learned controller (the default, except on itch.io and in a free cruise) |
+| `?dda=0` / `?dda=1` / `?dda=2` | Difficulty: the fixed climb / the rule-based controller / the learned controller (the default, except in a free cruise) |
 | `?events=[…]` | Replay any JSON event list. Export one from the console with `MC.events()` |
 | `?hud=1` | Debug HUD: time, phase, fps, quality tier, audio state |
 | `?frame.carKWide=5.2&frame.shiftWide=0` | Override a framing constant (`FRAME` in `js/director.js`) for tuning |
@@ -205,7 +205,7 @@ Every frame is a pure function of scene time, the seed, the viewport and the eve
 
 ## Dynamic difficulty
 
-The game adjusts its difficulty to the driver. By default the learned controller below is at the knobs; `?dda=0` turns it off (the fixed climb: one level every 20 s), `?dda=1` puts the rule-based controller of this section there instead. Two places stay the fixed climb unless the address asks: a free cruise, and the page on itch.io.
+The game adjusts its difficulty to the driver. By default the learned controller below is at the knobs; `?dda=0` turns it off (the fixed climb: one level every 20 s), `?dda=1` puts the rule-based controller of this section there instead. A free cruise stays the fixed climb unless the address asks.
 
 The rule-based controller, `js/dda.js`, reads the skill observer every 5 s and writes two timeline events, so a run still replays exactly:
 
