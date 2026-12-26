@@ -102,10 +102,9 @@ const skill = new SkillObserver(), monitor = new Monitor(skill, { open: Q.get('a
 let skillErr = false;
 // dynamic difficulty: the learned controller (js/dda-rl.js) is on unless the address says otherwise: ?dda=0 is the fixed
 // climb, ?dda=1 the rule-based controller (js/dda.js), ?dda=2 the learned one. Either controller reads the observer and sets
-// the pace of the level and the easing of the road through timeline events, like any input. Not on by itself in a free
-// cruise (nothing to adjust), nor on itch.io: that page stays the fixed climb until it is decided otherwise.
-const onItch = /itch\.(io|zone)$/.test(location.hostname);
-const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') ?? (onItch || Q.get('free') === '1' ? null : '2') : null;
+// the pace of the level and the easing of the road through timeline events, like any input. On by default on GitHub Pages
+// and itch.io alike; not on by itself in a free cruise (nothing to adjust).
+const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') ?? (Q.get('free') === '1' ? null : '2') : null;
 const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
 if (dda) dda.kind = ddaKind;
 monitor.dda = dda;
