@@ -105,7 +105,11 @@ let skillErr = false;
 // the pace of the level and the easing of the road through timeline events, like any input. On by default on GitHub Pages
 // and itch.io alike; not on by itself in a free cruise (nothing to adjust).
 const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') ?? (Q.get('free') === '1' ? null : '2') : null;
-const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
+// (how the learned controller sets the road speed: with the level, as the game is played. For trying the other ways against
+// that by feel: ?speed=0 the speed only follows the distance driven, as it used to; ?speed=2 it also runs ahead of the level
+// on a clean streak. See speedPace in js/dda-rl.js.)
+const spMode = Q.has('speed') && /^[012]$/.test(Q.get('speed')) ? +Q.get('speed') : 1;
+const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY, { speed: spMode }) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
 if (dda) dda.kind = ddaKind;
 monitor.dda = dda;
 let ddaRun = null, ddaFirst = false, ddaKeep = null, ddaKeep0 = null, ddaSentLv = -1;
@@ -248,7 +252,7 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
-  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease, parts: dda.ez ? dda.ez.slice() : null, speed: dda.sp ?? null }) } : null,
+  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease, parts: dda.ez ? dda.ez.slice() : null, speed: dda.sp ?? null, lead: dda.lead ?? null }), speed: ddaKind === '2' ? spMode : null } : null,
   skill: () => skill.snapshot(), skillSummary: () => skill.summary() ?? skill.lastSummary ?? null,
   telemetry,
 };

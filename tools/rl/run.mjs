@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, easeIs } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved, ceilAt, speedFor } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved, ceilAt, speedPace } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
@@ -77,15 +77,16 @@ export class Run {
   // paired: the driver's luck (a late move, a jitter) is tied to the moment and not to how many moves came before, so copies of
   // a run that go different ways still meet the same lapses at the same times. Training uses it: two choices then differ by
   // the choice and less by luck. (Off, the driver is drivers.mjs' to the last digit.)
-  // speed: the road speed goes with the level, as the learned controller has it (speedFor in js/dda-rl.js). Off, the speed
-  // only follows the distance driven, as it did before (and as it still does under the rules of js/dda.js on their own).
-  constructor({ seed, style, lv = 0, first = false, paired = false, speed = true }) {
+  // speed: how the road speed is set, as the learned controller has it (speedPace in js/dda-rl.js): 1 (or true) it goes with
+  // the level, as the game is played · 0 (or false) it only follows the distance driven, as it did before (and as it still
+  // does under the rules of js/dda.js on their own) · 2 it also runs ahead of the level on a clean streak (a try-out)
+  constructor({ seed, style, lv = 0, first = false, paired = false, speed = 1 }) {
     const sk0 = typeof style === 'string' ? STYLES[style] : style;
     this.tl = new Timeline(); this.ob = new SkillObserver(); this.rules = new Dda(this.ob, { firstRun: first });      // (the rules run alongside, as in js/dda-rl.js)
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
-      first, rate: 1, sp: 1, couple: !!speed, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
+      first, rate: 1, sp: 1, spMode: +speed, lead: 0, ex: 0, spAt: 0, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
       acc: 0, R4: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
@@ -156,7 +157,9 @@ export class Run {
     moved(this.mv, this.rate, this.ez, rate, ez, this.st.g.gt);
     const eased = d.slice(1).some((m) => m);
     if (eased) this.easeAt = this.st.g.gt;
-    if (d[0] || eased) { const r = d[0] ? rate : NaN; this.rate = rate; if (this.couple) this.sp = speedFor(rate); this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }
+    const g = this.st.g, [sp, lead, ex] = speedPace(this.spMode, rate, this.lead, this.ex, this.hitAge, g.gt, g, this.spAt ? g.gt - this.spAt : RL.DECIDE);
+    this.lead = lead; this.ex = ex; this.spAt = g.gt;
+    if (d[0] || eased || sp !== this.sp) { const r = d[0] ? rate : NaN; this.rate = rate; this.sp = sp; this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }
     this.open = true; this.pTapes = this.st.tapes;
     this.mid = false; this._drive();
   }
