@@ -70,7 +70,7 @@ export const GAME = {
   breathe: 1.5,                                  // … give or take: each car, van and truck eases this far ahead of and behind its place, in its own time
   gears: [58, 67, 77, 88, 100, 112],             // the speed at which each gear engages: the car accelerates steadily from one to the next
   gearAt: [0, 600, 1500, 2800, 4400, 6400],    // run distance at which each gear engages
-  creep: [300, 117],                             // in top gear it keeps gaining: +1 u/s per 300 units, up to +117 (550 MPH, a third more than before)
+  creep: [300, 117, 0.15],                       // in top gear it keeps gaining: +1 u/s per 300 units up to +117 (550 MPH), and from there on, without end, +0.15 u/s every second (7 MPH a level)
   accel: 34, launch: 80, brake: 64, nitroAccel: 170,   // the car has weight: it gains at most `accel` u/s² (more off the line, far more in a nitro burst) and, when a hit slows it, sheds at most `brake` u/s²
   coast: 0.55,                                   // off the throttle (paused, or pulling away after a rewind) the car is at 55 % of its speed
   // nitro: charged by the energy cells you pick up. nitroCells of them fill one charge (more as the threat level rises, see nitroLv); up
@@ -83,8 +83,8 @@ export const GAME = {
   aheadT: 6.6, fairAhead: 6.8,                   // traffic is laid out 6.6 s of closing ahead (at least `ahead`); the police and the traffic plan on all of it
   ahead: 340, firstRow: 175, despawn: 30,        // spawn distance ahead of the car, first row of a run (reached about 6 s in), cull distance behind
   rowGap: [1.1, 0.85],                            // seconds between rows at the closing speed (first gear → top gear). A little more room than before: the traffic now moves about in it
-  dens: [0.015, 0.2],                             // … and the rows close up as the threat level rises: −1.5 % per level, at most −20 % (0.68 s in top gear:
-                                                  //   the closest rows have ever been and stayed passable; −30 % lost a run in 120)
+  dens: [0.015, 0.2, 0.15],                           // … and the rows close up as the threat level rises: −1.5 % per level, at most −20 % (0.68 s in top gear:
+                                                  //   the closest rows have ever been and stayed passable; −30 % lost a run in 120). Past lvCap: up to dens[2] closer again (see lvOver)
   nearT: 0.32, draftT: 0.9,                      // close-call and slipstream windows, in seconds of closing time
   taxiAt: 1.8,                                   // the longest a planned lane change starts ahead of you (level 0; see sigBlink, sigMove): in place 0.5 s ahead of you
   introT: 2.8, introHold: 1.1, introClose: 1.7, introV: 16,   // every run opens with the police on your bumper, then you floor it
@@ -105,12 +105,20 @@ export const GAME = {
   // starFloorLv[1] never fewer than two, then three, then four); the police attack sooner (intervals ÷ (1 + cadence × level), level counted
   // up to lvCap); a driver is given less time to see anything coming (react: seconds at level 0, the least it ever gets, lost per level);
   // more of the traffic comes in pairs and convoys; a nitro charge takes a few more cells (× (1 + nitroLv × level), at most × nitroLvMax)
-  lvEvery: 20, lvCap: 20, starFloorLv: [0, 4, 8, 14], cadence: 0.1, react: [0.72, 0.28, 0.034], nitroLv: 0.1, nitroLvMax: 1.5,
+  // Nothing stops at a top level. lvCap is where the climb as first designed ends (and the highest level a run can be started at):
+  // by then every number below has reached its "limit". Past it the game goes on getting harder with every level, for as long as the
+  // run lasts: what can grow without end does (the police's cadence, the helicopter's attacks, the bursts a lost life takes, the road
+  // speed, the score), and what has a floor a driver could not get under (the time to see something coming, the room between rows,
+  // how sudden a lane change is) goes on from its limit towards the fourth number of its list (the room: dens[2]), ever closer and
+  // never there: by x / (x + lvOver) of the way, x levels past lvCap (see `over` in js/game.js).
+  lvEvery: 20, lvCap: 20, lvOver: 12, starFloorLv: [0, 4, 8, 14], cadence: 0.1, react: [0.72, 0.28, 0.034, 0.1], nitroLv: 0.1, nitroLvMax: 1.5,
+  // … and the higher the level, the faster the score: everything a multiplier applies to counts lvBonus more for every level
+  lvBonus: 0.05,
   // The nitro stays plentiful all the way up (a charge never takes more than nitroLvMax times the cells of the first one). What
   // gets scarce instead is what it used to bring with it: from level healLv[0] a burst gives the lost life back only when one
   // other burst has been fired since the last time it did (every second burst), from healLv[1] two others (every third); and
-  // from level coolLv the bursts no longer cool the heat.
-  healLv: [15, 30], coolLv: 15,
+  // from level coolLv the bursts no longer cool the heat. (Past the list it goes on: one burst more for every healMore levels.)
+  healLv: [15, 30], healMore: 20, coolLv: 15,
   // The traffic is alive, and more so with every level.
   // sway: every car, van and taxi wanders across its lane: [lanes at level 0, more per level, at most] (a truck a third of that)
   // sigBlink, sigMove: a lane change is signalled, then steered: [seconds at level 0, the least, lost per level] — so they get more sudden
@@ -124,13 +132,14 @@ export const GAME = {
   //   has, every jinkWin s, a jinkP chance ([at level 0, more per level, at most]) of a swerve of jinkAmp lanes ([…]) lasting jinkDur s ([…, the
   //   least, less per level]). With the wander it never comes within reach of a car in the next lane (0.2 + 0.24 lanes at most)
   jink: { win: 2.0, p: [0.04, 0.03, 0.55], amp: [0.12, 0.012, 0.24], dur: [0.8, 0.45, 0.025] },
-  sway: [0.04, 0.011, 0.2], swayRate: 0.03, sigBlink: [0.45, 0.12, 0.022], sigMove: [0.85, 0.5, 0.023],
-  flow: [2.6, 0.45, 0.16], cut: [11, 0.3, 1.1], flowFar: 5.6, cutLead: [1.6, 0.8, 0.07], cutLate: 0.7, flowClear: 0.8,
+  sway: [0.04, 0.011, 0.2], swayRate: 0.03, sigBlink: [0.45, 0.12, 0.022, 0.09], sigMove: [0.85, 0.5, 0.023, 0.42],
+  flow: [2.6, 0.45, 0.16, 0.3], cut: [11, 0.3, 1.1, 0.2], flowFar: 5.6, cutLead: [1.6, 0.8, 0.07, 0.65], cutLate: 0.7, flowClear: 0.8,
   // set pieces: for an interceptor's swerve, twin searchlights or a barrage the police have the traffic held back: gapFor[interceptor, twin, barrage]
   // seconds of empty road, asked for gapLead seconds before the unit is due; if no opening has come gapWait seconds after that, the helicopter settles for one lane
   gapFor: [1.7, 1.5, 3.1], gapLead: 3.4, gapWait: 5,
-  rest: [1.8, 0.35, 0.11], fairSwitch: 0.4, fairPause: 0.2, fairSlack: 2, weaveFree: 2.0, blockRoom: 0.15,   // fairSlack: … and with everything on the road lasting this many twentieths of a second longer, before and after
-  // every warning lasts the reaction time plus `warn` (so warnings shorten as the level rises: 1.2 s at level 0, 0.87 s at its shortest);
+  rest: [1.8, 0.35, 0.11, 0.2], fairSwitch: 0.4, fairPause: 0.2, fairSlack: 2, weaveFree: 2.0, blockRoom: 0.15,   // fairSlack: … and with everything on the road lasting this many twentieths of a second longer, before and after
+  // every warning lasts the reaction time plus `warn` (so warnings shorten as the level rises: 1.17 s at level 0, 0.73 s from level 13 to lvCap,
+  // 0.64 s at level 32 and on towards 0.55 s, which is still longer than a lane change takes: fairSwitch);
   // the helicopter may hold its fire up to drLate longer, to strike at the moment that leaves the fewest ways out
   warn: 0.45, drLate: [0, 0.25, 0.5, 0.75],
   heatSwipe: 0.5, heatSmash: 0, heatCruiser: 0.5, heatHold: 10, heatDecay: 12,

@@ -58,7 +58,7 @@ Open the game (on itch.io, click **Run game** first), then **START DRIVE**. The 
 
 **Before your first run:**
 
-- Start at **LV 0** to learn the traffic and attack warnings. The threat level rises every 20 seconds.
+- Start at **LV 0** to learn the traffic and attack warnings. The threat level rises every 20 seconds. It has no top: the road keeps getting harder and faster for as long as you last, and every level makes the score come faster.
 - You have **two lives**. A hit costs one; another hit before you recover ends the run. Nitro restores the lost life.
 - Your best score is saved in the current browser when local storage is available. Scores do not sync between devices or between itch.io and GitHub Pages.
 - Use a current browser with **WebGL 2** enabled. On a phone, landscape gives you more room to read the road. The game interface is in English; both English and Chinese introductions are available.
