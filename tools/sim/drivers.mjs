@@ -74,6 +74,7 @@ export function drive(seed, secs, style, opt = {}) {
       nextAlgo = T + algo.every;
       const r = algo.decide({ tl, T, t: T - C0, st, g: st.g, lv: lvOf(st.g), hits: hitT });
       if (r && Number.isFinite(r.rate) && r.rate !== st.g.lvR) { tl.add('pace', T, { rate: r.rate }); paces.push([+(T - C0).toFixed(2), r.rate]); }
+      if (r && Number.isFinite(r.speed) && r.speed !== st.g.spR) tl.add('speed', T, { rate: r.speed });       // (the pace of the road speed: the learned controller sets it with the level's)
       if (r && r.ease !== undefined && !easeIs(st.g, r.ease)) { tl.add('ease', T, { e: r.ease }); eases.push(Array.isArray(r.ease) ? [+(T - C0).toFixed(2), +((r.ease[0] + r.ease[1] + r.ease[2]) / 3).toFixed(3), r.ease.slice()] : [+(T - C0).toFixed(2), r.ease]); }   // (the easing of the road as one number; its four parts if they were set apart)
     }
     if (T < st.hold) continue;

@@ -19,7 +19,7 @@ import { DT } from './timeline.js';
 
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
-export const GAME_REV = 54;        // the game's revision (bump with each gameplay revision)
+export const GAME_REV = 55;        // the game's revision (bump with each gameplay revision)
 export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s: ?dda=0). With dynamic difficulty on, the run reports MC.dda.ver instead:
                                    // 1 = the rule-based controller (js/dda.js), 2 and up = the learned one (js/dda-rl.js), which also names its
                                    // network in MC.dda.policy
@@ -35,7 +35,7 @@ const ASK_EVERY = 5, ASK_PER_DAY = 2, ASK_MIN_S = 10;
 //   l   the lane changes, two base-36 digits each: (steps since the one before) × 2 + (1 = to the right); 'zz' = 647 steps
 //       with nothing in them
 //   e   everything else, as [step, what, …]: 't' nitro (and when it was pressed: the burst is timed to the music from the
-//       press itself), 'p' pause (1 on, 0 off), 'r' rewind, 'pace' / 'ease' what the difficulty controller set
+//       press itself), 'p' pause (1 on, 0 off), 'r' rewind, 'pace' / 'ease' / 'speed' what the difficulty controller set
 //   n   the steps the run was watched for (the summary's score, level and counts are the game's after exactly that many) · cut: the step the list was cut short at (a run too long to send whole)
 const GAP = 647, B36 = (v) => (v < 36 ? '0' : '') + v.toString(36);
 export function inputsOf(tl, R, endT, upTo = Infinity) {
@@ -47,13 +47,14 @@ export function inputsOf(tl, R, endT, upTo = Infinity) {
     if (ev.t < R.runT) continue;
     if (ev.t > endT) break;
     const ty = ev.type;
-    if (ty !== 'lane' && ty !== 'turbo' && ty !== 'pause' && ty !== 'revive' && ty !== 'pace' && ty !== 'ease') continue;
+    if (ty !== 'lane' && ty !== 'turbo' && ty !== 'pause' && ty !== 'revive' && ty !== 'pace' && ty !== 'ease' && ty !== 'speed') continue;
     if (at(ev.t) > upTo) break;
     if (ty === 'lane') { let d = k - kl; kl = k; while (d >= GAP) { l += 'zz'; d -= GAP; } l += B36(d * 2 + (ev.dir > 0 ? 1 : 0)); }
     else if (ty === 'turbo') e.push([k, 't', ev.t]);
     else if (ty === 'pause') e.push([k, 'p', ev.on ? 1 : 0]);
     else if (ty === 'revive') e.push([k, 'r']);
     else if (ty === 'pace') e.push([k, 'pace', ev.rate]);
+    else if (ty === 'speed') e.push([k, 'speed', ev.rate]);
     else e.push([k, 'ease', ev.e]);
   }
   const out = { v: 1, seed: R.g.seed, lv0: R.g.lv0, n0: Math.round(R.runT / DT), t0: R.runT, s: [R.C, ...s], l, e, n: Math.min(at(endT), upTo) };

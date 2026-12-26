@@ -573,6 +573,48 @@ let crashT;
   const ev = [...base.ev, { type: 'pace', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
   ok('a pace event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
 }
+// ── the pace of the road speed (a difficulty algorithm's 'speed' event) ──
+{
+  const { lvOf, roadAt, fastAt, slowAt, SPEED_MIN } = await import('../js/game.js');
+  // (the bot drives each of these roads itself: a speed that is set differently is a different road)
+  const T1 = C + 30, T2 = C + 70, drive = (extra, secs = 70) => play(4242, secs, { nitro: true, seek: true, extra }), gearsOf = (p, a, b) => p.tl.gameEvents(a, b).filter((e) => e.k === 'gear');
+  const base = drive([]), b1 = base.tl.stateAt(T1), b2 = base.tl.stateAt(T2), dist = (p) => p.tl.stateAt(T2).g.gd - p.tl.stateAt(T1).g.gd;
+  ok('with no speed event the car is as far up its speed curve as it has driven, as before', b2.g.spR === 1 && b2.g.so === 0 && roadAt(b2.g) === b2.g.d0 + b2.g.gd && gameBase(b2.g) === baseAt(b2.g.d0 + b2.g.gd) && fastAt(b2.g, 100) === baseAt(b2.g.d0 + b2.g.gd + 100) && slowAt(b2.g, 100) === gameBase(b2.g));
+  ok('a speed pace of 1 changes nothing', sig(drive([{ type: 'speed', t: T1, rate: 1 }]).tl.stateAt(T2)) === sig(b2));
+  const hold = drive([{ type: 'speed', t: T1, rate: 0 }]), h1 = hold.tl.stateAt(T1), h2 = hold.tl.stateAt(T2);
+  ok('speed pace 0 holds the road speed where it was (and the gear with it)', Math.abs(gameBase(h2.g) - gameBase(h1.g)) < 1e-6 && h2.g.gear === h1.g.gear && gearsOf(hold, T1, T2).length === 0 && gameBase(b2.g) > gameBase(h2.g) + 10 && h2.g.gd > h1.g.gd + 1000,
+    `${(gameBase(h1.g) * GAME.mph).toFixed(0)} MPH → ${(gameBase(h2.g) * GAME.mph).toFixed(0)} MPH (left alone: ${(gameBase(b2.g) * GAME.mph).toFixed(0)})`);
+  const fast = drive([{ type: 'speed', t: T1, rate: 2 }]), f1 = fast.tl.stateAt(T1), f2 = fast.tl.stateAt(T2), fNext = fast.tl.stateAt(T1 + 0.05);
+  ok('speed pace 2: the car goes up its speed curve twice as fast as it drives, with no jump in speed', Math.abs((roadAt(f2.g) - roadAt(f1.g)) - 2 * dist(fast)) < 1e-6 * dist(fast) && Math.abs(fNext.vel - f1.vel) < 0.5 && gameBase(f2.g) > gameBase(b2.g) + 5,
+    `${(gameBase(f1.g) * GAME.mph).toFixed(0)} MPH → ${(gameBase(f2.g) * GAME.mph).toFixed(0)} MPH in 40 s (left alone: ${(gameBase(b2.g) * GAME.mph).toFixed(0)})`);
+  const down = drive([{ type: 'speed', t: T1, rate: -0.5 }]), d1 = down.tl.stateAt(T1), d2 = down.tl.stateAt(T2), dNext = down.tl.stateAt(T1 + 0.05), dg = gearsOf(down, T1, T2);
+  ok('a negative speed pace brings the speed back down, with no jump, down through the gears', Math.abs((roadAt(d2.g) - roadAt(d1.g)) + 0.5 * dist(down)) < 1e-6 * dist(down) && Math.abs(dNext.vel - d1.vel) < 0.5 && gameBase(d2.g) < gameBase(d1.g) - 5 && dg.length >= 1 && dg.every((e) => e.down === 1) && d2.g.gear < d1.g.gear && gearsOf(down, 0, T1).every((e) => !e.down),
+    `${(gameBase(d1.g) * GAME.mph).toFixed(0)} MPH → ${(gameBase(d2.g) * GAME.mph).toFixed(0)} MPH, gear ${d1.g.gear + 1} → ${d2.g.gear + 1}`);
+  const floor = drive([{ type: 'speed', t: T1, rate: -9 }, { type: 'speed', t: T2, rate: 1 }], 90), fl = floor.tl.stateAt(T2), up = floor.tl.stateAt(C + 90);
+  ok('… at four times the usual pace at the fastest, and never under the speed a run sets off at; from there it climbs again', fl.g.spR === SPEED_MIN && roadAt(fl.g) === 0 && gameBase(fl.g) === GAME.gears[0] && fl.g.gear === 0 && Math.abs(roadAt(up.g) - (up.g.gd - fl.g.gd)) < 1e-6 * up.g.gd && gameBase(up.g) > GAME.gears[0] + 5,
+    `${(gameBase(fl.g) * GAME.mph).toFixed(0)} MPH at the lowest → ${(gameBase(up.g) * GAME.mph).toFixed(0)} MPH 20 s later`);
+  // the level and the speed given the same pace stay together: at level n the car does what the plain game does at level n
+  { const r = 2, p = play(4242, 95, { extra: [{ type: 'pace', t: C + 0.2, rate: r }, { type: 'speed', t: C + 0.2, rate: r }] }), rows = [];
+    let off = 0; for (const n of [3, 5, 7, 9]) { const g = p.tl.stateAt(C + 0.2 + (n - 0.01) * GAME.lvEvery / r).g, v = gameBase(g), want = baseAt(startDist(n)); off = Math.max(off, Math.abs(v - want) / want); rows.push(`level ${lvOf(g).toFixed(1)}: ${(v * GAME.mph).toFixed(0)} MPH (plain game ${(want * GAME.mph).toFixed(0)})`); }
+    ok('the level and the speed set to the same pace keep step: at each level the car does the speed the plain game has there', off < 0.02, rows.join(' · ')); }
+  // what is timed ahead reckons with the pace: the fastest and the slowest the road gets within a stretch of driving
+  { const g = { ...f2.g }, d = 500; g.spR = 3; const hi = fastAt(g, d) === baseAt(roadAt(g) + 3 * d) && slowAt(g, d) === gameBase(g); g.spR = -2; const lo = fastAt(g, d) === baseAt(roadAt(g) + d) && slowAt(g, d) === baseAt(roadAt(g) - 2 * d) && slowAt(g, d) < gameBase(g); g.spR = 0.5;
+    ok('the forecast reckons with a hurried speed (sooner) and with one coming down (later)', hi && lo && fastAt(g, d) === baseAt(roadAt(g) + d) && slowAt(g, d) === gameBase(g)); }
+  // a rewind restores the speed's pace, and where the car is on its speed curve, with the rest of the game
+  { const tl = fresh(); let st = tl.stateAt(C + 40); tl.add('speed', st.overT - 6, { rate: 0.5 }); st = tl.stateAt(C + 60); tl.add('speed', st.overT - 1, { rate: 3 }); st = tl.stateAt(C + 60);
+    const overT = st.overT; tl.add('revive', overT + 1.0); const mid = tl.stateAt(overT + 1.0 + GAME.reviveHold / 2), was = tl.peek(mid.rwB), back = tl.stateAt(overT + 1.0 + GAME.reviveHold + 0.3);
+    ok('a rewind takes the speed\'s pace back with the rest of the game', st.g.spR === 3 && mid.rwB < overT - 1 && was.g.spR === 0.5 && back.g.spR === 0.5 && back.over === 0 && Math.abs(back.g.so - was.g.so) < 60 && back.g.so < 0, `pace ${st.g.spR} at the crash → ${back.g.spR} after the rewind`); }
+  { const ev = [...base.ev, { type: 'speed', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
+    ok('a speed event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)) && a.stateAt(T2).g.so === b.stateAt(T2).g.so); }
+  // hurried, held or brought down, the road still always leaves a way through: the look-ahead bot is never hit, with the speed thrown
+  // about under it (on its own, and together with the level and the easing)
+  let clean = 0, top = 0; const N = 6;
+  for (let k = 0; k < N; k++) {
+    const extra = []; for (let t = 5, i = 0; t < 175; t += 5, i++) { const r = [4, -4, 2, 0, 4, -1, 3, 0.5][(i + k) % 8]; extra.push({ type: 'speed', t: C + t, rate: r }); if (k % 2) extra.push({ type: 'pace', t: C + t, rate: r }); if (k % 3 === 2 && i % 4 === 0) extra.push({ type: 'ease', t: C + t, e: (i % 3) / 2 }); }
+    const r = play(1000 + k * 7919, 180, { extra, nitro: k < 3, seek: k < 3, lv: k === 5 ? 10 : 0 }); if (!r.stats.over && !r.stats.stumbles) clean++; top = Math.max(top, r.g.vmax);
+  }
+  ok('with the speed thrown up and down during a run the bot is still never hit', clean === N, `${clean}/${N} runs clean, up to ${(top * GAME.mph).toFixed(0)} MPH`);
+}
 // ── the easing of the road (a difficulty algorithm's 'ease' event) and the controller that sets it (js/dda.js) ──
 {
   const { lvOf, EASE, nitroNeed, setEase } = await import('../js/game.js');

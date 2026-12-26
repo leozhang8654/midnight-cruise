@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { CINE, IGNITION, SKIP_FF, REWIND, TURBO, ENV_XFADE, THROTTLE, AUTO_ENV, ROAD, LANE_FEEL, GAME, SEED } from './cue.js';
 import { smooth, easeInOutCubic, lerp } from './util.js';
-import { freshGame, copyGame, stepGame, gameBase, setPace, setEase, P_TAIL } from './game.js';
+import { freshGame, copyGame, stepGame, gameBase, setPace, setEase, setSpeed, P_TAIL } from './game.js';
 
 export const SIM_HZ = 240;
 export const DT = 1 / SIM_HZ;
@@ -307,6 +307,11 @@ export class Timeline {
         // … and how much the road is eased for this driver (e: 0 … 1, or its four parts each on its own; see EASE in js/game.js). It only shapes what is still to come:
         // traffic not laid out yet, attacks not announced yet. A rewind restores it with the rest of the game.
         if (cruise && st.run > 0 && !st.over) { setEase(st.g, e.e); this._gev.push({ t: T, k: 'ease', e: st.g.ez, p: [st.g.ezT, st.g.ezG, st.g.ezP, st.g.ezS] }); }
+      }
+      else if (e.type === 'speed') {
+        // … and the pace of the road speed: from here on the car gains speed `rate` × as fast as it usually does (0 holds the speed, under 0
+        // brings it down; see setSpeed in js/game.js). The speed itself never jumps. A rewind restores this with the rest of the game.
+        if (cruise && st.run > 0 && !st.over) { setSpeed(st.g, e.rate); this._gev.push({ t: T, k: 'speed', r: st.g.spR }); }
       }
       else if (e.type === 'revive') { if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T); }
     }

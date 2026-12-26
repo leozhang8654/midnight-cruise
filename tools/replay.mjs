@@ -45,6 +45,7 @@ export function replay(inp) {
     else if (ty === 'p') evs.push([ke, 1, 'pause', { on: !!a }]);
     else if (ty === 'r') evs.push([ke, 1, 'revive', {}]);
     else if (ty === 'pace') evs.push([ke, 1, 'pace', { rate: a }]);
+    else if (ty === 'speed') evs.push([ke, 1, 'speed', { rate: a }]);
     else if (ty === 'ease') evs.push([ke, 1, 'ease', { e: a }]);
   }
   evs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

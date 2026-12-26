@@ -107,7 +107,7 @@ export function freshGame(seed = 1986, free = 0, lv0 = 0) {
   lv0 = free ? 0 : Math.max(0, lv0 | 0);                       // (the settings offer up to GAME.lvCap; the tools may start a run higher, at the road speed of lvCap: startDist)
   const d0 = startDist(lv0);
   return {
-    seed, free: free ? 1 : 0, lv0, d0, rs: seed | 0, gt: 0, gd: 0, lvB: lv0, lvT: 0, lvR: 1, swOn: 0, swL: 0, swX: 0,
+    seed, free: free ? 1 : 0, lv0, d0, rs: seed | 0, gt: 0, gd: 0, lvB: lv0, lvT: 0, lvR: 1, swOn: 0, swL: 0, swX: 0, spR: 1, so: 0,
     veh: new Float64Array(NV * VF), cel: new Float64Array(NC * CF), nid: 1,
     genU: GAME.firstRow, genI: 0, path: 0, lastPat: 0, mid: 0,
     vt: GAME.trafficK * baseAt(d0), tr: 0,                                         // the traffic's speed now, and how far it has carried the rows
@@ -162,7 +162,25 @@ export const baseAt = (d) => {
 };
 // how far up its rev range the engine is (0 = just after a gear change, 1 = about to change up; over 1 in a nitro burst)
 export const revs = (g, vel) => { const i = g.gear, V = GAME.gears, lo = i ? V[i] : V[0] * 0.55, hi = i < 5 ? V[i + 1] : V[5] + GAME.creep[1]; return (vel - lo) / (hi - lo); };
-export const gameBase = (g) => baseAt(g.d0 + g.gd);
+// The road speed has a pace of its own as well: left alone the car is as far up its speed curve as it has driven (pace 1, the
+// game as it has always been). A difficulty algorithm can change that from now on with a 'speed' event (see setSpeed): at
+// pace spR the car moves up the curve spR times as fast as it drives (2: it gains speed twice as fast, 0: the speed holds,
+// under 0: it comes back down, through the gears too, to the speed a run sets off at at the lowest). g.so is what that has
+// put the car ahead of (or behind) the distance it has driven; roadAt is where on the curve it is. The speed itself never
+// jumps: only how fast it changes does.
+export const SPEED_MAX = 4, SPEED_MIN = -4;
+export function setSpeed(g, rate) { rate = +rate; g.spR = Number.isFinite(rate) ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, rate)) : 1; }
+export const roadAt = (g) => g.d0 + g.gd + g.so;
+export const gameBase = (g) => baseAt(roadAt(g));
+// … so, for everything that is timed ahead: the fastest the road gets within the next d of driving (a hurried pace gets there
+// sooner), and the slowest (it only gets slower where the speed is being brought down)
+export const fastAt = (g, d) => baseAt(roadAt(g) + (g.spR > 1 ? g.spR : 1) * d);
+export const slowAt = (g, d) => (g.spR < 0 ? baseAt(roadAt(g) + g.spR * d) : gameBase(g));
+// (fastAt for something that is met after only dn of those d: it sees that much less of a hurried pace)
+export const fastIn = (g, d, dn) => (g.spR > 1 ? baseAt(roadAt(g) + d + (g.spR - 1) * dn) : fastAt(g, d));
+// … and the speed traffic is laid out for: the cruising speed now and, where the speed is being hurried, what the hurry adds
+// by the time the row is reached (so rows are as many seconds apart when met as they are meant to be)
+const layBase = (g) => (g.spR > 1 ? baseAt(roadAt(g) + (g.spR - 1) * gameBase(g) * GAME.aheadT) : gameBase(g));
 // A run that starts part-way up the threat level (settings) starts at the speed a run from level 0 has by then: as if it had
 // already driven the road a level-0 run covers in lv × lvEvery seconds. That distance (`d0`) only sets the gear and the road speed;
 // the traffic, the stars and the run's own distance still count from its start.
@@ -175,7 +193,7 @@ export function startDist(lv) {
 export const gearAtDist = (d) => { let i = 0; while (i < 5 && d >= GAME.gearAt[i + 1]) i++; return i; };
 // how far ahead of the car the traffic is laid out: at least GAME.ahead, and as far as the car will close in GAME.aheadT seconds
 // (the police plan their longer attacks on what can be seen, so it has to be seen early enough)
-export const aheadFor = (g) => Math.max(GAME.ahead, (gameBase(g) - g.vt) * GAME.aheadT);
+export const aheadFor = (g) => Math.max(GAME.ahead, (layBase(g) - g.vt) * GAME.aheadT);
 // The helicopter's strikes for an attack: [lane, from, to] in seconds after the lock. W: the length of the warning; b: the second lane (twin)
 // or the direction (barrage).
 export function heliStrikes(pat, l, b, W) {
@@ -312,7 +330,7 @@ function keepClear(g, a, ix, it, iv, zA, zB, r, lv, me, far, DT) {
 // open within one lane of it, so a route through always exists at the gear's cruising speed.
 function genRow(g) {
   const G = GAME, gear = g.gear, p = g.path, i = g.genI++; let u = g.genU;
-  const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];   // closing speed at cruise; room for the stagger of this row and the next
+  const w = layBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];   // closing speed at cruise (when the row is met); room for the stagger of this row and the next
   const kf = clamp((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);   // how far through the gears we are, 0..1
   const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * lvOf(g))) * (1 - G.dens[2] * over(lvOf(g))) * (1 + EASE.gap * (g.ezG || 0));   // (closer as the level rises; further apart for a driver being eased)
   const side = () => (rnd(g) < 0.5 ? -1 : 1);
@@ -457,7 +475,7 @@ function nearUndecided(g, vel, eta, clear) {
 }
 // will lane l be clear of traffic beside the car from t0 to t1 seconds from now? (room for a unit to cut across it)
 function laneWin(g, l, vel, t0, t1) {
-  const veh = g.veh, L = ROAD.lane, base = gameBase(g), vF = Math.max(vel, baseAt(g.d0 + g.gd + vel * t1)) * 1.02, vS = Math.max(1, Math.min(vel, base));
+  const veh = g.veh, L = ROAD.lane, vF = Math.max(vel, fastAt(g, vel * t1)) * 1.02, vS = Math.max(1, Math.min(vel, slowAt(g, vel * t1)));
   for (let i = 0; i < NV; i++) {
     const o = i * VF, type = veh[o]; if (!type) continue;
     const cr = crossing(veh, o);
@@ -475,10 +493,12 @@ function laneWin(g, l, vel, t0, t1) {
 export function stepGame(g, inp, out) {
   const DT = inp.dt, G = GAME, L = ROAD.lane;
   g.gt += DT; g.gd += inp.vel * DT;
-  const gt = g.gt, gd = g.gd, px = inp.x;
+  if (g.spR !== 1) { g.so += inp.vel * DT * (g.spR - 1); if (g.so < -(g.d0 + g.gd)) g.so = -(g.d0 + g.gd); }      // (the speed at its own pace: see setSpeed)
+  const gt = g.gt, gd = g.gd, px = inp.x, sd = roadAt(g);
   if (g.swOn) { const lc = Math.min(lvOf(g), G.lvCap); g.swX -= G.swayRate * gt * (lc - g.swL); g.swL = lc; }      // (the wander's honest clock: see sway)
-  let gear = g.gear; while (gear < 5 && g.d0 + gd >= G.gearAt[gear + 1]) gear++;
-  if (gear !== g.gear) { g.gear = gear; out.push({ k: 'gear', n: gear + 1 }); }
+  let gear = g.gear; while (gear < 5 && sd >= G.gearAt[gear + 1]) gear++;
+  while (gear > 0 && sd < G.gearAt[gear]) gear--;                                    // (a speed that is brought down comes down through the gears)
+  if (gear !== g.gear) { out.push(gear > g.gear ? { k: 'gear', n: gear + 1 } : { k: 'gear', n: gear + 1, down: 1 }); g.gear = gear; }
   if (gt > G.introT && inp.vel > g.vmax) g.vmax = inp.vel;
   if (g.free) {                                              // free cruise: no traffic, no police, a nitro charge every few seconds
     if (g.nstock < 1) { g.nfree += DT; if (g.nfree >= G.nitroFree) { g.nstock = 1; g.nfree = 0; out.push({ k: 'full' }); } }
@@ -520,7 +540,7 @@ export function stepGame(g, inp, out) {
   // ── vehicles ──
   // Warnings are timed for the speed we would be doing flat out, so being slowed by a hit never shortens one.
   // (… and for the speed we will be doing two seconds on, so the car's own acceleration does not shorten one either)
-  const veh = g.veh, vFull = Math.max(inp.vel, baseAt(g.d0 + gd + 2 * inp.vel)), lr = laneRate(g, inp.vel), tAt = taxiAtFor(lv); let draft = 0;
+  const veh = g.veh, vFull = Math.max(inp.vel, fastAt(g, 2 * inp.vel)), lr = laneRate(g, inp.vel), tAt = taxiAtFor(lv); let draft = 0;
   // one more link in the smash chain, worth `m` times the base: → the points it pays
   const link = (m) => {
     g.chain++; g.chainT = gt; if (g.chain > g.chainBest) g.chainBest = g.chain;

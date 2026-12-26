@@ -697,12 +697,16 @@
   function threatGrid(g, vel, opt = {}) {
     const STEP = FS_STEP, horizon = opt.horizon ?? 4, K = Math.round(horizon / STEP);
     const blocked = [new Uint8Array(K + 2), new Uint8Array(K + 2), new Uint8Array(K + 2)];
-    const base = gameBase(g), vFast = Math.max(vel, baseAt(g.d0 + g.gd + Math.max(vel, base) * horizon)), vSlow = Math.max(1, Math.min(vel, base)), lvNow = lvOf(g);
+    const base = gameBase(g), top = Math.max(vel, base), far = top * horizon, vFastH = Math.max(vel, fastAt(g, far)), vSlowH = Math.max(1, Math.min(vel, slowAt(g, far))), lvNow = lvOf(g);
     for (let i = 0; i < NV; i++) {
       const o = i * VF, type = g.veh[o];
       if (!type) continue;
-      const ease = type < T_TAXI, drift = ease ? GAME.breathe : 0, lv = laneV(g.veh[o + 1]), v = ease ? g.vt + lv * laneRate(g, vFast) : g.veh[o + 3];
+      const ease = type < T_TAXI, drift = ease ? GAME.breathe : 0, lv = laneV(g.veh[o + 1]);
       const dz = g.veh[o + 2] - g.gd - (ease ? breathe(g.veh[o + 8], g.gt) : 0), reach = g.veh[o + 4] + CAR_HL + 0.6 + drift;
+      let vFast = vFastH, vSlow = vSlowH;
+      if (g.spR > 1) vFast = Math.max(vel, fastIn(g, far, top * Math.min(horizon, Math.max(0, dz - reach) / Math.max(1, top - (ease ? g.vt + Math.max(0, lv) * laneRate(g, vFastH) : g.veh[o + 3])))));
+      else if (g.spR < 0) vSlow = Math.max(1, Math.min(vel, slowAt(g, top * Math.min(horizon, Math.max(0, dz + reach) / Math.max(1, vSlowH - (ease ? g.vt + lv * laneRate(g, vSlowH) : g.veh[o + 3]))))));
+      const v = ease ? g.vt + lv * laneRate(g, vFast) : g.veh[o + 3];
       if (vSlow - v <= 0 || dz < -reach) continue;
       let t0 = (dz - reach) / Math.max(1, vFast - v), t1 = (dz + reach) / Math.max(1, vSlow - (ease ? g.vt + lv * laneRate(g, vSlow) : v));
       if (type === T_BLOCK && dz > reach && !(g.veh[o + 5] & STEADY)) {
@@ -751,7 +755,7 @@
       }
       const cr = crossing(g.veh, o);
       if (cr) {
-        const b = g.veh[o + 7], gap = dz - (g.veh[o + 4] + CAR_HL), tSig = b > 0 ? b - g.gt : Math.max(0, (gap - (Math.max(vFast, baseAt(g.d0 + g.gd + 2 * vel)) - g.vt) * taxiAtFor(lvNow)) / Math.max(1, vFast - v));
+        const b = g.veh[o + 7], gap = dz - (g.veh[o + 4] + CAR_HL), tSig = b > 0 ? b - g.gt : Math.max(0, (gap - (Math.max(vFast, fastAt(g, 2 * vel)) - g.vt) * taxiAtFor(lvNow)) / Math.max(1, vFast - v));
         const kEnd = Math.ceil((tSig + (b > 0 ? g.veh[o + 9] + g.veh[o + 10] * 0.6 : blinkAt(lvNow) + moveAt(lvNow) * 0.6) + 0.05) / STEP);
         for (let k = k0; k <= k1; k++) {
           blocked[cr[1] + 1][k] = 1;
@@ -956,6 +960,8 @@
       swOn: 0,
       swL: 0,
       swX: 0,
+      spR: 1,
+      so: 0,
       veh: new Float64Array(NV * VF),
       cel: new Float64Array(NC * CF),
       nid: 1,
@@ -1120,7 +1126,18 @@
     const i = g.gear, V = GAME.gears, lo = i ? V[i] : V[0] * 0.55, hi = i < 5 ? V[i + 1] : V[5] + GAME.creep[1];
     return (vel - lo) / (hi - lo);
   };
-  var gameBase = (g) => baseAt(g.d0 + g.gd);
+  var SPEED_MAX = 4;
+  var SPEED_MIN = -4;
+  function setSpeed(g, rate) {
+    rate = +rate;
+    g.spR = Number.isFinite(rate) ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, rate)) : 1;
+  }
+  var roadAt = (g) => g.d0 + g.gd + g.so;
+  var gameBase = (g) => baseAt(roadAt(g));
+  var fastAt = (g, d) => baseAt(roadAt(g) + (g.spR > 1 ? g.spR : 1) * d);
+  var slowAt = (g, d) => g.spR < 0 ? baseAt(roadAt(g) + g.spR * d) : gameBase(g);
+  var fastIn = (g, d, dn) => g.spR > 1 ? baseAt(roadAt(g) + d + (g.spR - 1) * dn) : fastAt(g, d);
+  var layBase = (g) => g.spR > 1 ? baseAt(roadAt(g) + (g.spR - 1) * gameBase(g) * GAME.aheadT) : gameBase(g);
   var D0 = [0];
   function startDist(lv) {
     lv = Math.max(0, Math.min(GAME.lvCap, lv | 0));
@@ -1136,7 +1153,7 @@
     while (i < 5 && d >= GAME.gearAt[i + 1]) i++;
     return i;
   };
-  var aheadFor = (g) => Math.max(GAME.ahead, (gameBase(g) - g.vt) * GAME.aheadT);
+  var aheadFor = (g) => Math.max(GAME.ahead, (layBase(g) - g.vt) * GAME.aheadT);
   function heliStrikes(pat, l, b, W) {
     const G = GAME, S = G.drStrike, Q = G.walkStrike, P2 = Q + G.walkGap;
     if (pat === H_TWIN) return [[l, W, W + S], [b, W, W + S]];
@@ -1295,7 +1312,7 @@
   function genRow(g) {
     const G = GAME, gear = g.gear, p = g.path, i = g.genI++;
     let u = g.genU;
-    const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];
+    const w = layBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];
     const kf = clamp2((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);
     const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * lvOf(g))) * (1 - G.dens[2] * over(lvOf(g))) * (1 + EASE.gap * (g.ezG || 0));
     const side = () => rnd(g) < 0.5 ? -1 : 1;
@@ -1492,7 +1509,7 @@
     return false;
   }
   function laneWin(g, l, vel, t0, t1) {
-    const veh = g.veh, L = ROAD.lane, base = gameBase(g), vF = Math.max(vel, baseAt(g.d0 + g.gd + vel * t1)) * 1.02, vS = Math.max(1, Math.min(vel, base));
+    const veh = g.veh, L = ROAD.lane, vF = Math.max(vel, fastAt(g, vel * t1)) * 1.02, vS = Math.max(1, Math.min(vel, slowAt(g, vel * t1)));
     for (let i = 0; i < NV; i++) {
       const o = i * VF, type = veh[o];
       if (!type) continue;
@@ -1508,17 +1525,22 @@
     const DT2 = inp.dt, G = GAME, L = ROAD.lane;
     g.gt += DT2;
     g.gd += inp.vel * DT2;
-    const gt = g.gt, gd = g.gd, px = inp.x;
+    if (g.spR !== 1) {
+      g.so += inp.vel * DT2 * (g.spR - 1);
+      if (g.so < -(g.d0 + g.gd)) g.so = -(g.d0 + g.gd);
+    }
+    const gt = g.gt, gd = g.gd, px = inp.x, sd = roadAt(g);
     if (g.swOn) {
       const lc = Math.min(lvOf(g), G.lvCap);
       g.swX -= G.swayRate * gt * (lc - g.swL);
       g.swL = lc;
     }
     let gear = g.gear;
-    while (gear < 5 && g.d0 + gd >= G.gearAt[gear + 1]) gear++;
+    while (gear < 5 && sd >= G.gearAt[gear + 1]) gear++;
+    while (gear > 0 && sd < G.gearAt[gear]) gear--;
     if (gear !== g.gear) {
+      out.push(gear > g.gear ? { k: "gear", n: gear + 1 } : { k: "gear", n: gear + 1, down: 1 });
       g.gear = gear;
-      out.push({ k: "gear", n: gear + 1 });
     }
     if (gt > G.introT && inp.vel > g.vmax) g.vmax = inp.vel;
     if (g.free) {
@@ -1583,7 +1605,7 @@
       for (const [l, t0, t1] of cells) markCells(c, l, t0, t1);
       return wayThrough(c, inp.lane, react, G.fairSwitch, G.fairPause, endLane);
     };
-    const veh = g.veh, vFull = Math.max(inp.vel, baseAt(g.d0 + gd + 2 * inp.vel)), lr = laneRate(g, inp.vel), tAt = taxiAtFor(lv);
+    const veh = g.veh, vFull = Math.max(inp.vel, fastAt(g, 2 * inp.vel)), lr = laneRate(g, inp.vel), tAt = taxiAtFor(lv);
     let draft = 0;
     const link = (m) => {
       g.chain++;
@@ -2743,6 +2765,11 @@
           if (cruise && st.run > 0 && !st.over) {
             setEase(st.g, e.e);
             this._gev.push({ t: T, k: "ease", e: st.g.ez, p: [st.g.ezT, st.g.ezG, st.g.ezP, st.g.ezS] });
+          }
+        } else if (e.type === "speed") {
+          if (cruise && st.run > 0 && !st.over) {
+            setSpeed(st.g, e.rate);
+            this._gev.push({ t: T, k: "speed", r: st.g.spR });
           }
         } else if (e.type === "revive") {
           if (cruise && st.over && st.tapes > 0 && T - st.overT >= GAME.overLock) this._revive(st, T);

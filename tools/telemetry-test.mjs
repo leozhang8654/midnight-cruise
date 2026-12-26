@@ -99,7 +99,7 @@ await open('&tester=1');
 await p.evaluate(() => { MC.dda = { ver: 2, policy: 'test-01', log: () => [[2, 'ease', 0, 0.25, 'rl', 0]], state: () => ({ rate: 1.5, ease: 0.25 }) }; });
 await p.keyboard.press('Space'); await p.waitForTimeout(400); await p.keyboard.press('s');
 for (let i = 0; i < 80 && (await st()).gt < 2; i++) await p.waitForTimeout(250);
-await p.evaluate(() => { const t = MC.tl, T = t.frontier() + 0.02; t.add('pace', T, { rate: 1.5 }); t.add('ease', T, { e: 0.25 }); });
+await p.evaluate(() => { const t = MC.tl, T = t.frontier() + 0.02; t.add('pace', T, { rate: 1.5 }); t.add('ease', T, { e: 0.25 }); t.add('speed', T, { rate: 1.5 }); });
 await p.waitForTimeout(1200);
 await p.evaluate(() => { const t = MC.tl; t.add('ease', t.frontier() + 0.02, { e: 0.5 }); });
 // (this run is steered, badly: lane changes, a nitro when there is one, and one rewind, to have all of it played again below)
@@ -113,7 +113,7 @@ r = got.runs.at(-1);
   ok('still under 8 KB', r && JSON.stringify(r).length < 8000, r ? JSON.stringify(r).length + ' B' : '');
   // a tester's run carries what was pressed, and the simulator plays the same run again from it (tools/replay.mjs)
   const inp = r && r.stats && r.stats.inputs;
-  ok('a tester\'s run carries its inputs', !!inp && inp.v === 1 && typeof inp.l === 'string' && inp.l.length >= 4 && Array.isArray(inp.e) && inp.e.some((e) => e[1] === 'pace') && inp.e.some((e) => e[1] === 'r'), inp ? `${inp.l.length / 2} lane changes, ${inp.e.length} others` : 'none');
+  ok('a tester\'s run carries its inputs', !!inp && inp.v === 1 && typeof inp.l === 'string' && inp.l.length >= 4 && Array.isArray(inp.e) && inp.e.some((e) => e[1] === 'pace') && inp.e.some((e) => e[1] === 'speed' && e[2] === 1.5) && inp.e.some((e) => e[1] === 'r'), inp ? `${inp.l.length / 2} lane changes, ${inp.e.length} others` : 'none');
   if (inp) { const { check } = await import('./replay.mjs'); let c; try { c = check(r); } catch (e) { c = { ok: false, diff: [e.message] }; } ok('played again from its inputs, the run comes out the same', c.ok, c.diff.join(', ')); }
 }
 

@@ -5,10 +5,11 @@
 //   4. a network that never beats the rules by the margin asked steers exactly as the rules (js/dda.js) would
 //   5. the rails hold whatever the network wants: one that always asks for the fastest pace and no easing still waits after
 //      a hit, takes the easing away slowly, raises the pace a step at a time and keeps under the fastest climb of the design
+//   6. the road speed goes with the level: the pace the level is given, the speed is given too (a hold where the level comes down)
 import { Run } from './run.mjs';
 import { MLP, rng32 } from './nn.mjs';
 import { drive } from '../sim/drivers.mjs';
-import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved } from '../../js/dda-rl.js';
+import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved, speedFor } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 import { keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 import { inputsOf } from '../../js/telemetry.js';
@@ -49,8 +50,9 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   for (let h = 1; h < HEADS.length; h++) { const full = OFF[h] + HEADS[h] - 1; b[OFF[h] + 1] = 9; b[full] = 10; w[full * RL.N_OBS + 10] = -20; }
   const PUSHY = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] };
   for (const [style, seed] of [['novice', 1000], ['average', 8919], ['touch', 24757], ['expert', 1000]]) {
-    const ob = new SkillObserver(), rl = new DdaRl(ob, PUSHY), lv = [];
-    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); lv.push([o.g.gt, o.lv, rl.rate, o.t]); return r; } }) } });
+    const ob = new SkillObserver(), rl = new DdaRl(ob, PUSHY), lv = []; let together = true, sets = 0;
+    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { together &&= (o.g.spR ?? 1) === speedFor(o.g.lvR ?? 1); const r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) sets++; together &&= rl.sp === speedFor(rl.rate) && (!r || r.speed === undefined || r.speed === speedFor(rl.rate)); lv.push([o.g.gt, o.lv, rl.rate, o.t]); return r; } }) } });
+    ok(together && sets > 0, `${style} ${seed}: the road speed is given the level's pace, every time (${sets} times)`);
     const sinceHit = (t) => Math.min(...a.hitT.filter((h) => h < t - 1).map((h) => t - h), Infinity), E = rl.log.filter((r) => r[1] !== 'pace'), P = rl.log.filter((r) => r[1] === 'pace'), up = P.filter((r) => r[3] > r[2]), off = E.filter((r) => r[3] < r[2]);
     // (the log keeps whole seconds, the bench's hit times are a touch later than the game's: a second of slack each way)
     // (… and the log keeps game time, which a rewind takes back, while the bench's hit times run on: each row is looked up on the bench's clock)
@@ -61,6 +63,15 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
     const over = Math.max(0, ...lv.filter(([, , r]) => r > 1).map(([t, l]) => l - ceilAt(t)));
     ok(calm && steps && slow && stay && over < 0.5, `${style} ${seed}: a network that only pushes is kept on the rails (${up.length} pace rises, ${off.length} steps of easing taken away, ${a.hits} hits; faster than usual at most ${over.toFixed(2)} of a level over the fastest climb)${calm ? '' : ' HARDER AFTER A HIT'}${steps ? '' : ' PACE JUMP'}${slow ? '' : ' EASING YANKED'}${stay ? '' : ' SEE-SAW'}`);
   }
+}
+{
+  // the road speed: hurried with the level, held where the level is held or brought down, never brought down itself
+  ok(speedFor(2.5) === 2.5 && speedFor(1) === 1 && speedFor(0.5) === 0.5 && speedFor(0) === 0 && speedFor(-3) === 0 && speedFor(99) === RL.SPEED[1] && RL.SPEED[0] === 0, 'the road speed is hurried with the level and held where the level is held or brought down: it is never taken away');
+  // a network that brings the level down as fast as it can: the speed is held, and what the game is told is what the controller keeps
+  const b = new Array(NQ).fill(0), w = new Array(RL.N_OBS * NQ).fill(0); b[1 + RL.PACE.indexOf(-3)] = 9;
+  const DOWN = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] }, ob = new SkillObserver(), rl = new DdaRl(ob, DOWN); let low = Infinity, sp = null, fell = 0;
+  const a = drive(1000, 120, 'average', { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); if (rl.rate < 0) { fell++; sp = rl.sp; low = Math.min(low, o.g.spR ?? 1); } return r; } }) } });
+  ok(fell > 10 && sp === 0 && low === 0 && a.lvEnd < 1, `a level brought down leaves the car the speed it has (level ${a.lvEnd} at the end, the speed held)`);
 }
 {
   // the margin holds a knob to the choice it is on, whichever that is (and to the rules' at the start of a run)
@@ -80,7 +91,7 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
     const tl = run.tl, ev = tl._gev.find((e) => e.k === 'run'), end = tl._T, g = tl.stateAt(end).g;
     const inp = JSON.parse(JSON.stringify(inputsOf(tl, { runT: ev.t, C: ev.C, s0: ev.s, g }, end))), again = replay(inp), g2 = again.tl.stateAt(again.end).g;
     for (const e of inp.e) kinds.add(e[1]);
-    same &&= ['score', 'gd', 'gt', 'lives', 'cells', 'passed', 'near', 'bursts', 'lvN', 'rs'].every((k) => g[k] === g2[k]) && inp.l.length > 20;
+    same &&= ['score', 'gd', 'gt', 'lives', 'cells', 'passed', 'near', 'bursts', 'lvN', 'rs', 'so', 'spR', 'gear'].every((k) => g[k] === g2[k]) && inp.l.length > 20;
   }
-  ok(same && kinds.has('t') && kinds.has('pace') && kinds.has('ease'), 'a run played again from its recorded inputs alone (lane changes, nitro, the knobs) is the same run'); }
+  ok(same && kinds.has('t') && kinds.has('pace') && kinds.has('ease') && kinds.has('speed'), 'a run played again from its recorded inputs alone (lane changes, nitro, the knobs, the speed) is the same run'); }
 console.log(bad ? `${bad} FAILED` : 'all ok'); process.exit(bad ? 1 : 0);
