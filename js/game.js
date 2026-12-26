@@ -47,7 +47,11 @@ export function weave(t, k = 0) {
 }
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 // The threat level, and what follows from it: [value at level 0, the limit, change per level] → the value at level lv
-const ramp = (r, lv, up) => (up ? Math.min(r[1], r[0] + r[2] * lv) : Math.max(r[1], r[0] - r[2] * lv));
+// (past GAME.lvCap a value with a fourth number goes on from its limit towards that number, ever closer: see `over`)
+const ramp = (r, lv, up) => (up ? Math.min(r[1], r[0] + r[2] * lv) : Math.max(r[1], r[0] - r[2] * lv)) + (r.length > 3 ? (r[3] - r[1]) * over(lv) : 0);
+// How far the game has gone past the climb as first designed: 0 up to GAME.lvCap, then x / (x + lvOver) for x levels past it. It
+// rises with every level and never reaches 1: there is no level at which the game stops getting harder.
+export const over = (lv) => { const x = lv - GAME.lvCap; return x > 0 ? x / (x + GAME.lvOver) : 0; };
 // A run can start part-way up (the starting level in the settings). By default the level climbs one every lvEvery seconds; a
 // difficulty algorithm can change how fast it climbs from now on with a 'pace' event (see setPace): lvB is the level banked when the
 // pace last changed (at game time lvT), lvR the pace since (1 = the usual climb, 0 = hold, under 0 the level comes back down, to 0
@@ -100,7 +104,7 @@ export function jink(id, gt, k = 0, lv0 = 0) {
 }
 
 export function freshGame(seed = 1986, free = 0, lv0 = 0) {
-  lv0 = free ? 0 : Math.max(0, Math.min(GAME.lvCap, lv0 | 0));
+  lv0 = free ? 0 : Math.max(0, lv0 | 0);                       // (the settings offer up to GAME.lvCap; the tools may start a run higher, at the road speed of lvCap: startDist)
   const d0 = startDist(lv0);
   return {
     seed, free: free ? 1 : 0, lv0, d0, rs: seed | 0, gt: 0, gd: 0, lvB: lv0, lvT: 0, lvR: 1, swOn: 0, swL: 0, swX: 0,
@@ -134,7 +138,7 @@ export function copyGame(g) { const c = { ...g }; c.veh = g.veh.slice(); c.cel =
 // how long the road keeps the next spare tape back once n of them have been taken (n ≥ 1)
 export const tapeWait = (n) => Math.min(GAME.tapeGapMax, GAME.tapeGap * Math.pow(GAME.tapeGrow, Math.max(0, n - 1)));
 // a nitro burst gives the lost life back when this many bursts have been fired since the last one that did (1 = every burst)
-export const healEvery = (lv) => { let n = 1; for (const l of GAME.healLv) if (lv >= l) n++; return n; };
+export const healEvery = (lv) => { const H = GAME.healLv, top = H[H.length - 1]; let n = 1; for (const l of H) if (lv >= l) n++; return lv > top ? n + Math.floor((lv - top) / GAME.healMore) : n; };
 // … so: will the next burst give a life back (if one is lost)? · healLeft: how many bursts have to be fired first
 export const healLeft = (g) => Math.max(0, healEvery(lvOf(g)) - 1 - g.nHl), healReady = (g) => healLeft(g) === 0;
 // how many energy cells fill one nitro charge at threat level lv
@@ -142,12 +146,17 @@ export const nitroNeed = (lv, ez = 0) => GAME.nitroCells * Math.min(GAME.nitroLv
 // … and for this driver now: on the last life with no charge in hand, a driver whose supply is being eased needs far fewer
 // (GAME.nitroRescue of them at the full easing), so the charge that shakes the pursuit car off is soon picked up
 export const needOf = (g) => nitroNeed(lvOf(g), g.ezS || 0) * ((g.ezS || 0) > 0 && g.lives < 2 && g.nstock < 1 ? 1 - (1 - GAME.nitroRescue) * g.ezS : 1);
-export const gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1));
+// the level's share of it: the higher the level, the faster the score (whole levels, so it steps up with the level's alarm)
+export const lvMult = (g) => (g.free ? 1 : 1 + GAME.lvBonus * Math.max(0, Math.floor(lvOf(g))));
+export const gameMult = (g) => (1 + Math.min(g.combo, GAME.comboCap) * GAME.comboStep) * (1 + GAME.starBonus * (g.star - 1)) * lvMult(g);
 // The road speed at run distance d. The car accelerates all the way: through the gears (GAME.gears[i] is the speed at which
 // gear i engages, at GAME.gearAt[i]) and, in top gear, on towards its top speed.
 export const baseAt = (d) => {
   const A = GAME.gearAt, V = GAME.gears;
-  if (d >= A[5]) return V[5] + Math.min(GAME.creep[1], (d - A[5]) / GAME.creep[0]);
+  if (d >= A[5]) {                                          // top gear: +1 u/s per creep[0] of road up to +creep[1], then creep[2] u/s every second, for good
+    const C = GAME.creep, dx = d - A[5] - C[0] * C[1], vT = V[5] + C[1];
+    return dx <= 0 ? V[5] + (d - A[5]) / C[0] : Math.sqrt(vT * vT + 2 * C[2] * dx);
+  }
   let i = 0; while (d >= A[i + 1]) i++;
   return V[i] + (V[i + 1] - V[i]) * Math.max(0, d - A[i]) / (A[i + 1] - A[i]);
 };
@@ -305,7 +314,7 @@ function genRow(g) {
   const G = GAME, gear = g.gear, p = g.path, i = g.genI++; let u = g.genU;
   const w = gameBase(g) * (1 - G.trafficK), room = 2 * G.stagger[1];   // closing speed at cruise; room for the stagger of this row and the next
   const kf = clamp((gameBase(g) - G.gears[0]) / (G.gears[5] - G.gears[0]), 0, 1);   // how far through the gears we are, 0..1
-  const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * Math.min(G.lvCap, lvOf(g)))) * (1 + EASE.gap * (g.ezG || 0));   // (closer as the level rises; further apart for a driver being eased)
+  const tg = (G.rowGap[0] + (G.rowGap[1] - G.rowGap[0]) * kf) * (1 - Math.min(G.dens[1], G.dens[0] * lvOf(g))) * (1 - G.dens[2] * over(lvOf(g))) * (1 + EASE.gap * (g.ezG || 0));   // (closer as the level rises; further apart for a driver being eased)
   const side = () => (rnd(g) < 0.5 ? -1 : 1);
   if (g.gapWant > 0 && i >= 3) {         // the police have asked for room: the traffic is held back for a set piece. Cells are strung across the gap.
     const D = g.gapWant, n = Math.max(2, Math.round(D * w / 34)); g.gapWant = 0;
@@ -315,7 +324,7 @@ function genRow(g) {
   }
   const adj = (l) => (l === 0 ? side() : 0);                 // a lane next to l
   const third = (a, b) => -(a + b);                           // the lane that is neither a nor b (lanes sum to 0)
-  const lv = Math.min(14, lvOf(g));                  // the threat level: with it more police ahead, more pairs and convoys, more lane-changers
+  const lv = Math.min(14, lvOf(g)) + 8 * over(lvOf(g));   // the threat level: with it more police ahead, more pairs and convoys, more lane-changers (the mix as first designed is complete at level 14; past lvCap it goes on shifting)
   const block = i >= 3 && rnd(g) < Math.min(0.42, G.blockP[g.star] + (g.star >= 2 ? G.blockLv * lv : 0));   // police ahead instead of traffic
   // (a cruiser whose lane is not settled until we are close is not sent into an attack that will still be going on when we reach it)
   const eta = (u + g.tr - g.gd) / Math.max(1, gameBase(g) - g.vt + G.blockSlow), calm = eta > busyFor(g) + G.weaveFree + 0.3;
@@ -499,7 +508,7 @@ export function stepGame(g, inp, out) {
   let mult = gameMult(g);
 
   // ── the police think. The threat level sets how hard: how soon they attack again, and how little time they leave a driver ──
-  const ezT = g.ezT || 0, ezG = g.ezG || 0, ezP = g.ezP || 0, ezS = g.ezS || 0, lv = lvOf(g), react = reactAt(lv) + EASE.react * ezT, warn = react + G.warn, cad = (1 + EASE.cad * ezP) / (1 + G.cadence * Math.min(lv, G.lvCap));
+  const ezT = g.ezT || 0, ezG = g.ezG || 0, ezP = g.ezP || 0, ezS = g.ezS || 0, lv = lvOf(g), react = reactAt(lv) + EASE.react * ezT, warn = react + G.warn, cad = (1 + EASE.cad * ezP) / (1 + G.cadence * lv);
   const endLane = g.mid ? null : g.path;        // where a driver must be once past everything now on the road: the lane the next row will count on
   // Their picture of the road for the next seconds (js/foresight.js). An attack is laid over it as [lane, from, to] cells, and it only goes
   // ahead if a driver in our lane, given `react` seconds to see it, still has a way through: fair(cells) → 0 if not, else 1 + the lane changes needed.
@@ -698,7 +707,7 @@ export function stepGame(g, inp, out) {
   const settled = Math.abs(px - inp.lane * L) < 1.0, maxAtk = star >= 5 ? (lv >= G.starFloorLv[3] ? 3 : 2) : 1;
   const may = (dur, toMid) => think && settled && act < maxAtk && gt >= g.atkGap && !inp.nitro && gt > G.introT + 4 && !hazardPending(g, inp.vel, dur, toMid);
   const go = (k, e) => { if (act) out.push({ k: 'pincer' }); act++; g.atkGap = gt + 0.9; grid0 = null; out.push({ k, ...e }); };
-  const rest = () => { g.atkGap = Math.max(g.atkGap, gt + Math.max(G.rest[1], G.rest[0] - G.rest[2] * lv)); };      // an attack is over: a breath before the next
+  const rest = () => { g.atkGap = Math.max(g.atkGap, gt + ramp(G.rest, lv)); };      // an attack is over: a breath before the next
   // whose turn: the unit that has been ready longest. One that has waited two seconds without finding its moment lets the next one try as well.
   const due = [];
   if (star >= 2 && g.polM === P_TAIL) due.push(g.ramNext);
@@ -878,7 +887,7 @@ export function stepGame(g, inp, out) {
   //    beside it that leaves us the harder way out (and, between equals, the side we usually dodge to). At five it may walk a barrage
   //    across all three lanes, one after the other: the way out is back into its wake. ──
   if (star >= 3) {
-    if (!g.hOn && g.drT < 0 && gt >= g.hNext) { g.hOn = 1; g.hLeft = G.heliPasses + Math.min(3, Math.floor(lv / 5)); g.hSide = -g.hSide; g.drNext = gt + G.heliSettle; g.drWant = -1; }
+    if (!g.hOn && g.drT < 0 && gt >= g.hNext) { g.hOn = 1; g.hLeft = G.heliPasses + Math.min(3, Math.floor(lv / 5)) + Math.max(0, Math.floor((lv - G.lvCap) / 10)); g.hSide = -g.hSide; g.drNext = gt + G.heliSettle; g.drWant = -1; }
   } else if (g.hOn) { g.hOn = 0; g.hNext = gt + 4; }
   if (star >= 3 && (g.hOn || g.drT >= 0)) {
     if (g.drT < 0) {

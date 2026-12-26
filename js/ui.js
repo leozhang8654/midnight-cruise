@@ -334,7 +334,7 @@ export class UI {
     set('trbF', this.fireT !== undefined && T - this.fireT < 0.18 ? 'true' : 'false', (v) => { E.turbo.dataset.fire = v; });
     // speedometer (MPH from the simulated road speed) and the control hints
     const mph = Math.round(Math.abs(s.road.vel) * GAME.mph);
-    set('spd', mph, (v) => { E.spd.textContent = String(Math.min(999, v)).padStart(3, '0'); });
+    set('spd', mph, (v) => { E.spd.textContent = String(Math.min(9999, v)).padStart(3, '0'); });
     const segs = Math.round(Math.min(1, Math.abs(s.road.vel) / (GAME.gears[5] + GAME.creep[1])) * 14);   // (full at the top speed; a nitro burst pegs it)
     set('spdSeg', segs, (n) => this.spdSegs.forEach((g, i) => { g.className = i < n ? (i >= 10 ? 'on hot' : 'on') : ''; }));
     const ha = U.hint;
@@ -472,7 +472,7 @@ export class UI {
     const hint = on && !Gm.over && Gm.hint > 0.01 ? Gm.hint : 0, tail = hint > 0 ? hint : on && !Gm.over && Gm.close > 0.001 ? Gm.close : 0;
     // (higher up only every second or third burst shakes them off: the hint says how many it takes now)
     const hl = on ? Gm.healLeft | 0 : 0;
-    set('tailText', hint > 0 ? 1 + hl : 0, (v) => { E.gTailText.textContent = v ? (v === 1 ? 'NITRO SHAKES THEM OFF' : `${v === 2 ? 'TWO' : 'THREE'} NITROS SHAKE THEM OFF`) : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v ? 1 : 0; });
+    set('tailText', hint > 0 ? 1 + hl : 0, (v) => { E.gTailText.textContent = v ? (v === 1 ? 'NITRO SHAKES THEM OFF' : `${['TWO', 'THREE', 'FOUR', 'FIVE'][v - 2] || v} NITROS SHAKE THEM OFF`) : 'POLICE ON YOUR TAIL'; E.gTail.dataset.hint = v ? 1 : 0; });
     set('tailA', (hint > 0 ? hint : 1).toFixed(2), (v) => { E.gTail.style.opacity = v; });
     set('trbS', on && !Gm.over && Gm.lives < 2 && Gm.nstock > 0 && !hl ? '1' : '0', (v) => { E.turbo.dataset.shake = v; });       // a charge in stock on the last life, and it will give the life back: the nitro button wears a pink ring
     set('tail', tail.toFixed(3), () => { E.gTail.style.visibility = tail > 0 ? 'visible' : 'hidden'; E.gTailBar.style.transform = `scaleX(${(hint > 0 ? 0 : tail).toFixed(3)})`; });

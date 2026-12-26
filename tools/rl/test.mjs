@@ -50,10 +50,12 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   const PUSHY = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] };
   for (const [style, seed] of [['novice', 1000], ['average', 8919], ['touch', 24757], ['expert', 1000]]) {
     const ob = new SkillObserver(), rl = new DdaRl(ob, PUSHY), lv = [];
-    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); lv.push([o.g.gt, o.lv, rl.rate]); return r; } }) } });
+    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); lv.push([o.g.gt, o.lv, rl.rate, o.t]); return r; } }) } });
     const sinceHit = (t) => Math.min(...a.hitT.filter((h) => h < t - 1).map((h) => t - h), Infinity), E = rl.log.filter((r) => r[1] !== 'pace'), P = rl.log.filter((r) => r[1] === 'pace'), up = P.filter((r) => r[3] > r[2]), off = E.filter((r) => r[3] < r[2]);
     // (the log keeps whole seconds, the bench's hit times are a touch later than the game's: a second of slack each way)
-    const calm = [...up, ...off].every((r) => sinceHit(r[0]) >= RL.CALM - 2), steps = up.every((r) => r[3] - r[2] <= RL.RATE_STEP + 1e-9);
+    // (… and the log keeps game time, which a rewind takes back, while the bench's hit times run on: each row is looked up on the bench's clock)
+    const at = (gt) => { let b = gt; for (const q of lv) if (Math.round(q[0]) === gt) b = q[3]; return b; };
+    const calm = [...up, ...off].every((r) => sinceHit(at(r[0])) >= RL.CALM - 2), steps = up.every((r) => r[3] - r[2] <= RL.RATE_STEP + 1e-9);
     const slow = off.every((r) => E.every((q) => q[0] >= r[0] || r[0] - q[0] >= RL.EASE_WAIT - 1)), stay = up.every((r) => P.filter((q) => q[3] < q[2] && q[0] <= r[0]).every((q) => r[0] - q[0] >= RL.UP_WAIT - 1));
     // (over the fastest climb the pace is the usual one at most: half a level of slack for the 5 s between decisions)
     const over = Math.max(0, ...lv.filter(([, , r]) => r > 1).map(([t, l]) => l - ceilAt(t)));

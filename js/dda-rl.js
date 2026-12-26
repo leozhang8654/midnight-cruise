@@ -55,7 +55,7 @@ export function features(s, g, t, rate, ez, rRate = 1, rEase = 0, mv = null) {
     pct(s.rating), s.rating !== null && s.confidence >= RL.MIN_CONF ? 1 : 0, s.confidence,
     pct(p.hazard), pct(p.planning), pct(p.reaction), pct(p.stability), pct(p.nitro),
     s.pressure / 100, Math.min(1.5, trouble / 3), last / 120, Math.min(1, recent / 3), trouble > 0 ? byPol / trouble : 0.5,
-    Math.min(1.6, lvOf(g) / 25), g.lives < 2 ? 1 : 0, g.nstock / GAME.nitroMax, healLeft(g) / 2, Math.min(1, t / 600), (g.lv0 || 0) / GAME.lvCap,
+    Math.min(1, lvOf(g) / 25), g.lives < 2 ? 1 : 0, g.nstock / GAME.nitroMax, Math.min(1, healLeft(g) / 2), Math.min(1, t / 600), (g.lv0 || 0) / GAME.lvCap,
     rate / PACE_MAX, ez[0], ez[1], ez[2], ez[3], rRate / PACE_MAX, rEase,
     s.avoidRate === null || s.avoidRate === undefined ? 0.8 : s.avoidRate, s.reactMs === null || s.reactMs === undefined ? 0.4 : Math.min(1.5, s.reactMs / 1000),
     ...KNOBS.map((_, h) => (mv ? mv[h][0] * Math.max(0, 1 - (t - mv[h][1]) / RL.FRESH) : 0)),
@@ -101,8 +101,9 @@ export const stepTo = (rate, ez, k, rRate, rEase) => {
   const c = split(k);
   return [c[0] ? paceTo(rate, RL.PACE[c[0] - 1]) : rRate, ez.map((v, i) => (c[i + 1] ? toward(v, OWN[i + 1][c[i + 1] - 1], i < 3 ? RL.EASE_STEP : RL.SUP_STEP) : rEase > v ? rEase : toward(v, rEase, RL.EASE_STEP)))];
 };
-// (once the level is where the game stops getting harder, GAME.lvCap, there is nothing to hurry for: a pace of the network's
-// own is the usual one at most)
+// (past GAME.lvCap, the top of the climb the network was trained on, the level goes on rising and the game on getting harder, but
+// a pace of the network's own is the usual one at most; and what it is shown of the level and of the bursts a lost life takes
+// stops where its training did: features())
 // The start of the next run, from what this one showed (s: the observer's snapshot, secs: how long the run has lasted):
 // keepLv → the level this run speaks for (null: it says nothing yet) · keepMix → what is remembered after it ·
 // keepStart → the level the next run starts at
