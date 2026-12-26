@@ -1,6 +1,6 @@
 // One practice run for the learner, that can be stopped at every decision and copied: a simulated driver on a seeded road
 // (the same driver, line for line, as tools/sim/drivers.mjs drive(): tools/rl/test.mjs checks the two stay alike), the learned
-// controller's knobs (the pace, and the four parts of the easing), and a score for every decision. What "doing well" means is all in REWARD below.
+// controller's knobs (the pace, with which the road speed goes, and the four parts of the easing), and a score for every decision. What "doing well" means is all in REWARD below.
 //
 //   const run = new Run({ seed, style, lv, first });
 //   let d = run.toDecision();            // → { x (what the network sees), r (the score of the step before), done }
@@ -11,7 +11,7 @@ import { GAME, TURBO } from '../../js/cue.js';
 import { FS_STEP } from '../../js/foresight.js';
 import { lvOf, easeIs } from '../../js/game.js';
 import { SkillObserver } from '../../js/skill.js';
-import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved, ceilAt } from '../../js/dda-rl.js';
+import { RL, features, stepTo, capK, rails, hitAge, split, fresh, moved, ceilAt, speedFor } from '../../js/dda-rl.js';
 import { Dda } from '../../js/dda.js';
 import { plan } from '../bot.mjs';
 import { SKILL } from '../human.mjs';
@@ -77,13 +77,15 @@ export class Run {
   // paired: the driver's luck (a late move, a jitter) is tied to the moment and not to how many moves came before, so copies of
   // a run that go different ways still meet the same lapses at the same times. Training uses it: two choices then differ by
   // the choice and less by luck. (Off, the driver is drivers.mjs' to the last digit.)
-  constructor({ seed, style, lv = 0, first = false, paired = false }) {
+  // speed: the road speed goes with the level, as the learned controller has it (speedFor in js/dda-rl.js). Off, the speed
+  // only follows the distance driven, as it did before (and as it still does under the rules of js/dda.js on their own).
+  constructor({ seed, style, lv = 0, first = false, paired = false, speed = true }) {
     const sk0 = typeof style === 'string' ? STYLES[style] : style;
     this.tl = new Timeline(); this.ob = new SkillObserver(); this.rules = new Dda(this.ob, { firstRun: first });      // (the rules run alongside, as in js/dda-rl.js)
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;
     this.tl.add('start', 1, { seed, ...(lv ? { lv } : {}) }); this.tl.add('skip', 1.5);
     Object.assign(this, { sk0, sk: sk0.learn ? { ...S[sk0.learn[0]], ...sk0 } : sk0.swap ? { ...S[sk0.swap[0]], ...sk0 } : sk0, pend: [], last: 0, fireAt: 0, firstOver: null, final: null, rewinds: 0, reviveAt: 0, met: 0, gevAt: 0, nextAlgo: C0 + 1, hitT: [], T: C0 + 0.05, st: null, mid: false,
-      first, rate: 1, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
+      first, rate: 1, sp: 1, couple: !!speed, ez: [0, 0, 0, 0], easeAt: -1e9, downAt: -1e9, sent: 0, next: 0, moves: 0, r0: 1, e0: 0, hitAge: Infinity,     // the controller (as DdaRl in js/dda-rl.js)
       acc: 0, R4: 0, open: false, pTapes: 0, lastMove: [0, 1, 2, 3, 4].map(() => [0, -1e9]), lastC: split(0), mv: fresh() }); // the score of the step in progress
   }
   fork() { return copy(this, new Map()); }
@@ -126,7 +128,7 @@ export class Run {
       if (T >= this.nextAlgo) {
         this.nextAlgo = T + 1;
         const g = st.g, t = g.gt;
-        if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || !easeIs(g, this.ez)) && this.sent) this._set(this.rate, this.ez);
+        if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.spR ?? 1) !== this.sp || !easeIs(g, this.ez)) && this.sent) this._set(this.rate, this.ez);
         else if (t >= this.next) {
           this.r0 = this.rules.rate; this.e0 = this.rules.ease;
           this.next = t + RL.DECIDE; this.rules.decide(t);
@@ -136,7 +138,7 @@ export class Run {
       this._drive();
     }
   }
-  _set(rate, ez) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (ez && !easeIs(g, ez)) this.tl.add('ease', this.T, { e: ez.slice() }); }
+  _set(rate, ez) { const g = this.st.g; if (Number.isFinite(rate) && rate !== g.lvR) this.tl.add('pace', this.T, { rate }); if (ez && !easeIs(g, ez)) this.tl.add('ease', this.T, { e: ez.slice() }); if (this.sp !== (g.spR ?? 1)) this.tl.add('speed', this.T, { rate: this.sp }); }
   // at the decision toDecision() stopped at: move each knob a step towards choice k
   // (within the rails of js/dda-rl.js, as in the game)
   act(k) { const g = this.st.g; this.lastC = split(k); k = capK(k, g); const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, this.rules.rate, this.rules.ease), { t: g.gt, g, k, hitAge: this.hitAge, r0: this.r0, e0: this.e0 }); this.set(rate, ez); }
@@ -154,7 +156,7 @@ export class Run {
     moved(this.mv, this.rate, this.ez, rate, ez, this.st.g.gt);
     const eased = d.slice(1).some((m) => m);
     if (eased) this.easeAt = this.st.g.gt;
-    if (d[0] || eased) { const r = d[0] ? rate : NaN; this.rate = rate; this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }
+    if (d[0] || eased) { const r = d[0] ? rate : NaN; this.rate = rate; if (this.couple) this.sp = speedFor(rate); this.ez = ez.slice(); this.sent = 1; this._set(r, eased ? this.ez : null); }
     this.open = true; this.pTapes = this.st.tapes;
     this.mid = false; this._drive();
   }

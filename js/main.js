@@ -133,6 +133,7 @@ function ddaStep() {
   if (!r) return;
   if (r.rate !== undefined && r.rate !== (g.lvR ?? 1)) app.addEvent('pace', { rate: r.rate });
   if (r.ease !== undefined && !easeIs(g, r.ease)) app.addEvent('ease', { e: r.ease });
+  if (r.speed !== undefined && r.speed !== (g.spR ?? 1)) app.addEvent('speed', { rate: r.speed });
 }
 // (should the observer or the controller ever stop with an error, nobody is left to take a hurried pace back or to stop a level
 // that is being brought down: back to the usual pace, or a hold.
@@ -141,6 +142,8 @@ function ddaSafe() {
   try {
     const g = skill.lastG, r = g?.lvR ?? 1;
     if (dda && (r > 1 || r < 0)) app.addEvent('pace', { rate: r > 1 ? 1 : 0 });
+    const sp = g?.spR ?? 1;
+    if (dda && (sp > 1 || sp < 0)) app.addEvent('speed', { rate: sp > 1 ? 1 : 0 });       // (… and the same for the pace of the road speed)
     if (dda && g && g.ezS < 0) app.addEvent('ease', { e: [g.ezT || 0, g.ezG || 0, g.ezP || 0, 0] });
   } catch (_) { /* nothing more to do */ }
 }
@@ -245,7 +248,7 @@ window.MC = {
   _r: renderer, _post: post, _world: world, _title: title, _audio: audio,
   lite, stats, state: (T) => frameState(tl, T ?? now(), outW, outH, { reduced: app.reduced }),
   get tier() { return tier; },
-  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease, parts: dda.ez ? dda.ez.slice() : null }) } : null,
+  dda: dda ? { ver: ddaVer, policy: ddaKind === '2' ? POLICY.id : null, log: () => dda.log.slice(), state: () => ({ rate: dda.rate, ease: dda.ease, parts: dda.ez ? dda.ez.slice() : null, speed: dda.sp ?? null }) } : null,
   skill: () => skill.snapshot(), skillSummary: () => skill.summary() ?? skill.lastSummary ?? null,
   telemetry,
 };

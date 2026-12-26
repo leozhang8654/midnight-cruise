@@ -8,7 +8,7 @@
 // lane at that time, would be overlapping something.
 // ─────────────────────────────────────────────────────────────────────────────
 import { GAME, ROAD } from './cue.js';
-import { NV, VF, T_TAXI, T_BLOCK, T_WEAVE, HALF_W, CAR_HL, CAR_HW, COMMIT, SIDE, STEADY, weave, breathe, gameBase, baseAt, laneV, laneRate, crossing, policeCells, lvOf, blinkAt, moveAt, taxiAtFor } from './game.js';
+import { NV, VF, T_TAXI, T_BLOCK, T_WEAVE, HALF_W, CAR_HL, CAR_HW, COMMIT, SIDE, STEADY, weave, breathe, gameBase, fastAt, fastIn, slowAt, laneV, laneRate, crossing, policeCells, lvOf, blinkAt, moveAt, taxiAtFor } from './game.js';
 
 export const FS_STEP = 0.05;
 // g: game state · vel: the car's speed now · opt.horizon: seconds to look ahead (4) · opt.police: include the police's
@@ -17,13 +17,21 @@ export function threatGrid(g, vel, opt = {}) {
   const STEP = FS_STEP, horizon = opt.horizon ?? 4, K = Math.round(horizon / STEP);
   const blocked = [new Uint8Array(K + 2), new Uint8Array(K + 2), new Uint8Array(K + 2)];
   // how soon the car can be `d` ahead of where it is relative to a vehicle doing v: at the fastest it will go inside the
-  // horizon (the road speed rises with distance); and how late: at the slower of its speed now and its cruising speed
-  const base = gameBase(g), vFast = Math.max(vel, baseAt(g.d0 + g.gd + Math.max(vel, base) * horizon)), vSlow = Math.max(1, Math.min(vel, base)), lvNow = lvOf(g);
+  // horizon (the road speed rises with distance, faster where its pace is hurried: fastAt); and how late: at the slower of its
+  // speed now and its cruising speed (the least that will be inside the horizon, where the speed is being brought down: slowAt)
+  const base = gameBase(g), top = Math.max(vel, base), far = top * horizon, vFastH = Math.max(vel, fastAt(g, far)), vSlowH = Math.max(1, Math.min(vel, slowAt(g, far))), lvNow = lvOf(g);
   for (let i = 0; i < NV; i++) {
     const o = i * VF, type = g.veh[o]; if (!type) continue;
     // ordinary traffic eases a little ahead of and behind its place in the row: plan with that place and allow for the drift
-    const ease = type < T_TAXI, drift = ease ? GAME.breathe : 0, lv = laneV(g.veh[o + 1]), v = ease ? g.vt + lv * laneRate(g, vFast) : g.veh[o + 3];
+    const ease = type < T_TAXI, drift = ease ? GAME.breathe : 0, lv = laneV(g.veh[o + 1]);
     const dz = g.veh[o + 2] - g.gd - (ease ? breathe(g.veh[o + 8], g.gt) : 0), reach = g.veh[o + 4] + CAR_HL + 0.6 + drift;
+    // (a difficulty algorithm may have the road speed gaining faster than usual, or coming down: js/game.js setSpeed. A whole
+    // horizon's worth of that is far too much for something met in a second, so each vehicle is reckoned with what there can be
+    // of it by the time it is met: by the soonest that can be for the fastest, by the latest it can be past for the slowest.)
+    let vFast = vFastH, vSlow = vSlowH;
+    if (g.spR > 1) vFast = Math.max(vel, fastIn(g, far, top * Math.min(horizon, Math.max(0, dz - reach) / Math.max(1, top - (ease ? g.vt + Math.max(0, lv) * laneRate(g, vFastH) : g.veh[o + 3])))));
+    else if (g.spR < 0) vSlow = Math.max(1, Math.min(vel, slowAt(g, top * Math.min(horizon, Math.max(0, dz + reach) / Math.max(1, vSlowH - (ease ? g.vt + lv * laneRate(g, vSlowH) : g.veh[o + 3]))))));
+    const v = ease ? g.vt + lv * laneRate(g, vFast) : g.veh[o + 3];
     if (vSlow - v <= 0 || dz < -reach) continue;
     let t0 = (dz - reach) / Math.max(1, vFast - v), t1 = (dz + reach) / Math.max(1, vSlow - (ease ? g.vt + lv * laneRate(g, vSlow) : v));
     if (type === T_BLOCK && dz > reach && !(g.veh[o + 5] & STEADY)) {               // step through its braking: it is reached sooner than its speed now suggests
@@ -59,7 +67,7 @@ export function threatGrid(g, vel, opt = {}) {
     const cr = crossing(g.veh, o);
     if (cr) {
       // (one already signalling carries its own times; one still to start will use the times of the level then, about those of now)
-      const b = g.veh[o + 7], gap = dz - (g.veh[o + 4] + CAR_HL), tSig = b > 0 ? b - g.gt : Math.max(0, (gap - (Math.max(vFast, baseAt(g.d0 + g.gd + 2 * vel)) - g.vt) * taxiAtFor(lvNow)) / Math.max(1, vFast - v));
+      const b = g.veh[o + 7], gap = dz - (g.veh[o + 4] + CAR_HL), tSig = b > 0 ? b - g.gt : Math.max(0, (gap - (Math.max(vFast, fastAt(g, 2 * vel)) - g.vt) * taxiAtFor(lvNow)) / Math.max(1, vFast - v));
       const kEnd = Math.ceil((tSig + (b > 0 ? g.veh[o + 9] + g.veh[o + 10] * 0.6 : blinkAt(lvNow) + moveAt(lvNow) * 0.6) + 0.05) / STEP);                     // it is clear of the lane it leaves a little past half-way across
       for (let k = k0; k <= k1; k++) { blocked[cr[1] + 1][k] = 1; if (k <= kEnd) blocked[cr[0] + 1][k] = 1; }
       continue;

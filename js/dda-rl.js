@@ -17,14 +17,18 @@
 // nothing better the game is steered exactly as the rules would steer it. (The same margin then holds a knob to the choice
 // it is on: it does not go back and forth over a small difference.)
 // Whatever the network chooses, the rails (rails() below) keep the game from getting harder in a way that would feel unfair.
+// The road speed goes with the level (speedFor() below): the pace the level is given, the car's speed is given too, through
+// the 'speed' timeline event. A driver hurried up the levels gains speed as fast as the levels come, so the car is doing about
+// the speed the plain game has at that level, instead of a speed that only follows the distance driven; where the level is
+// held, or brought back down, the speed holds. It is never taken away again: the car does not slow down under a driver.
 // The same class runs in the browser (js/main.js, with ?dda=2), in the test bench (tools/sim/algos.mjs: 'rl') and in training.
 // ─────────────────────────────────────────────────────────────────────────────
 import { GAME } from './cue.js';
-import { PACE_MAX, lvOf, easeIs, healLeft } from './game.js';
+import { PACE_MAX, SPEED_MAX, lvOf, easeIs, healLeft } from './game.js';
 import { Dda } from './dda.js';
 
 export const RL = {
-  VER: 5, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
+  VER: 6, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
   // a run starts a little way up (unless the player chose a starting level, or has never finished a run): from there the
   // level is hurried up for the good driver and brought back down for the one it is too much for. (Level 1: with the
   // simulated players a weak driver's run is then over within the first minute about as often as in the plain game, one
@@ -39,8 +43,18 @@ export const RL = {
   // easing away, seconds a pace that came down stays down, and the fastest climb allowed: [seconds into the run, level] (the
   // design's levels for an expert), looked CEIL_AHEAD s ahead
   CALM: 15, EASE_WAIT: 15, UP_WAIT: 15, CEIL: [[0, 0], [60, 7], [120, 13], [180, 18], [300, 20]], CEIL_AHEAD: 15,
+  // the road speed goes with the level (speedFor() below): the slowest and the fastest pace it is given. The slowest is a
+  // hold: while the level is held or brought down the car keeps the speed it has. (The game can bring a speed down too, a
+  // pace under 0, and with the simulated players that was tried: a weak driver's car then stays near 200 MPH for the whole
+  // run, where it used to reach 550, with half the score, and the training mark gains nothing by it.)
+  SPEED: [0, SPEED_MAX],
 };
 const pct = (v, d = 0.5) => (v === null || v === undefined ? d : v / 100);
+// The pace of the road speed for a pace of the level: the same, but never under RL.SPEED[0]. (The level moves at `rate` levels
+// every GAME.lvEvery s, the car moves up its speed curve `rate` times as fast as it drives, and the curve is the road a plain
+// run covers level by level: so on the way up the two stay together. The speed never jumps: it is its pace that is set, and
+// the rails below hold for it as they do for the level.)
+export const speedFor = (rate) => Math.max(RL.SPEED[0], Math.min(RL.SPEED[1], rate));
 // the knobs' names, in the order they are kept everywhere: the pace, then the four parts of the easing
 export const KNOBS = ['pace', 'see', 'room', 'police', 'supply'];
 
@@ -147,13 +161,13 @@ export const hitAge = (s) => { let m = Infinity; for (const a of s.hitAges) if (
 export class DdaRl {
   // observer: the SkillObserver watching the same timeline · policy: the trained network · firstRun: this player has never finished a run
   constructor(observer, policy, { firstRun = false } = {}) { this.ob = observer; this.policy = policy; this.rules = new Dda(observer); this.newRun(firstRun); }
-  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.ez = [0, 0, 0, 0]; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; this.last = split(0); this.mv = fresh(); }
+  newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.sp = 1; this.ez = [0, 0, 0, 0]; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; this.last = split(0); this.mv = fresh(); }
   // (the easing of the road as one number, as js/dda.js has it: for the displays)
   get ease() { return +((this.ez[0] + this.ez[1] + this.ez[2]) / 3).toFixed(3); }
-  // t: seconds of game time into the run · g: the game state now → what to set now: { rate?, ease? (its four parts) }, or null for no change
+  // t: seconds of game time into the run · g: the game state now → what to set now: { rate?, ease? (its four parts), speed? (the pace of the road speed) }, or null for no change
   decide(t, g) {
     // (a rewind takes the game's pace and ease back with everything else: if they are not what we last set, set them again)
-    if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || !easeIs(g, this.ez)) && this.sent) return { rate: this.rate, ease: this.ez.slice() };
+    if (t >= this.next - RL.DECIDE + 0.5 && ((g.lvR ?? 1) !== this.rate || (g.spR ?? 1) !== this.sp || !easeIs(g, this.ez)) && this.sent) return { rate: this.rate, ease: this.ez.slice(), speed: this.sp };
     if (t < this.next) return null;
     const R = this.rules, r0 = R.rate, e0 = R.ease;
     this.next = t + RL.DECIDE; R.decide(t);                   // (the rules keep their own count; what they would set is this.rules.rate and .ease)
@@ -163,10 +177,12 @@ export class DdaRl {
     const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, R.rate, R.ease), { t, g, k, hitAge: hitAge(s), r0, e0 }), out = {};
     moved(this.mv, this.rate, this.ez, rate, ez, t);
     if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); if (rate < this.rate) this.downAt = t; this.rate = rate; out.rate = rate; }
+    const sp = speedFor(this.rate);                              // (the road speed goes with the level; it is not logged apart)
+    if (sp !== this.sp) { this.sp = sp; out.speed = sp; }
     let eased = false;
     for (let i = 0; i < 4; i++) if (ez[i] !== this.ez[i]) { this._log(t, KNOBS[i + 1], this.ez[i], ez[i], s); this.easeAt = t; eased = true; }
     if (eased) { this.ez = ez; out.ease = ez.slice(); }
-    if (out.rate !== undefined || eased) { this.sent = 1; return out; }
+    if (out.rate !== undefined || out.speed !== undefined || eased) { this.sent = 1; return out; }
     return null;
   }
   // [seconds into the run, what, from, to, why, the level then]: the same rows as js/dda.js keeps
