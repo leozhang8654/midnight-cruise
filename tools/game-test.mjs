@@ -7,6 +7,7 @@ import { Synth } from '../js/audio/synth.js';
 import { GAME, IGNITION } from '../js/cue.js';
 import { NV, VF, policeClose, P_HOOK, HOOK_Z, T_CAR, T_VAN, T_TAXI, T_BLOCK, T_WEAVE, COMMIT, STEADY, CAR_HL, H_TWIN, H_WALK, I_OFF, NASTY, HALF_W, CAR_HW, jink, freshGame, stepGame, laneV, laneRate, gameBase, baseAt, heliStrikes, revs, sway, reactAt, tapeWait } from '../js/game.js';
 import { threatGrid, wayThrough } from '../js/foresight.js';
+import { over, lvMult, gameMult, startDist, blinkAt, moveAt } from '../js/game.js';
 import { play } from './bot.mjs';
 import { overlaps } from './pickup-overlap.mjs';
 import { NC, CF } from '../js/game.js';
@@ -131,6 +132,7 @@ let crashT;
     const [L2, L3] = GAME.healLv;
     ok('a nitro charge never takes more than nitroLvMax times the cells of the first', nitroNeed(40) === GAME.nitroCells * GAME.nitroLvMax && nitroNeed(40) <= nitroNeed(0) * 2 && nitroNeed(2) > nitroNeed(0), `${nitroNeed(0)} cells at level 0, ${nitroNeed(40)} at level 40`);
     ok('how often a burst gives the life back: every time low down, every second, then every third higher up', healEvery(0) === 1 && healEvery(L2 - 0.01) === 1 && healEvery(L2) === 2 && healEvery(L3 - 0.01) === 2 && healEvery(L3) === 3);
+    ok('… and it does not stop there: one burst more for every healMore levels past the list', healEvery(L3 + GAME.healMore - 0.01) === 3 && healEvery(L3 + GAME.healMore) === 4 && healEvery(L3 + 5 * GAME.healMore) === 8);
     const lo = run(0); lo.g.lives = 1; const a1 = lo.burst(); lo.g.lives = 1; const a2 = lo.burst();
     ok('low down every burst gives the life back', a1.startsWith('shake') && a2.startsWith('shake') && lo.g.lives === 2, `${a1} · ${a2}`);
     const hi = run(L2); const r0 = healLeft(hi.g); hi.g.lives = 1; const b1 = hi.burst(), l1 = hi.g.lives, w1 = healLeft(hi.g); hi.g.lives = 1; const b2 = hi.burst(), l2 = hi.g.lives, w2 = healLeft(hi.g); const b3 = hi.burst(), l3 = hi.g.lives, w3 = healLeft(hi.g);
@@ -138,7 +140,7 @@ let crashT;
     const full = run(L2); full.burst(); full.burst(); const wf = healLeft(full.g); full.g.lives = 1; const b4 = full.burst();
     ok('bursts fired with no life lost count too: the next one that is needed gives it back', wf === 0 && b4 === 'shake' && full.g.lives === 2);
     const top = run(L3); top.g.lives = 1; const c1 = top.burst(); top.g.lives = 1; const c2 = top.burst(), c3 = top.burst(), c4 = top.burst();
-    ok(`from level ${L3} it is every third burst`, c1 === 'shake' && c2 === 'noheal' && c3 === 'noheal' && c4 === 'shake' && top.g.lives === 2, `${c1} · ${c2} · ${c3} · ${c4}`);
+    ok(`from level ${L3} it is every third burst`, c1 === 'shake' && c2 === 'noheal' && c3 === 'noheal' && c4 === 'shake' && top.out.filter((e) => e.k === 'shake').length === 2, `${c1} · ${c2} · ${c3} · ${c4}`);
     // on the last life with no charge in hand, a driver whose supply is eased needs far fewer cells for the next charge
     { const { needOf } = await import('../js/game.js');
       const need = (ezS, lives, stock = 0) => { const r = run(0); r.g.ezS = ezS; r.g.lives = lives; r.g.nstock = stock; return needOf(r.g); }, n0 = nitroNeed(0, 1), h0 = nitroNeed(0, 0.5);
@@ -233,7 +235,28 @@ let crashT;
     const lead = (e) => { const st = tl.stateAt(e.t + 0.01), g = st.g; for (let i = 0; i < NV; i++) { const o = i * VF; if (g.veh[o] && (g.veh[o + 5] & NASTY) && g.veh[o + 7] > 0 && g.gt - g.veh[o + 7] < 0.05) return (g.veh[o + 2] - g.gd - g.veh[o + 4] - CAR_HL) / Math.max(1, st.vel - g.veh[o + 3]); } return NaN; };
     const early = cut.filter((e) => e.t < C + 90).map(lead).filter((x) => x === x), late = cut.filter((e) => e.t > C + 200).map(lead).filter((x) => x === x), avg = (a) => a.reduce((s, x) => s + x, 0) / a.length;
     ok('… and later in a run they leave it later: less time between the signal and the moment we reach them', early.length >= 2 && late.length >= 4 && avg(late) < avg(early) - 0.3, `${avg(early).toFixed(2)} s in the first 90 s, ${avg(late).toFixed(2)} s after 200 s`); }
-  ok('the reaction time a driver is allowed falls with every level, to a floor', reactAt(0) === GAME.react[0] && reactAt(5) < reactAt(0) - 0.15 && reactAt(100) === GAME.react[1] && GAME.react[1] <= 0.3, `${reactAt(0).toFixed(2)} s at level 0, ${reactAt(5).toFixed(2)} at 5, ${reactAt(100).toFixed(2)} at the floor`);
+  ok('the reaction time a driver is allowed falls with every level, to a floor', reactAt(0) === GAME.react[0] && reactAt(5) < reactAt(0) - 0.15 && reactAt(GAME.lvCap) === GAME.react[1] && GAME.react[1] <= 0.3 && reactAt(30) < reactAt(GAME.lvCap) && reactAt(1000) < reactAt(100) && reactAt(1e9) > GAME.react[3] && GAME.react[3] + GAME.warn > GAME.fairSwitch + 0.1, `${reactAt(0).toFixed(2)} s at level 0, ${reactAt(5).toFixed(2)} at 5, ${reactAt(GAME.lvCap).toFixed(2)} at ${GAME.lvCap}, ${reactAt(40).toFixed(2)} at 40, never under ${GAME.react[3]}`);
+  // nothing stops at a top level: past lvCap the game goes on getting harder, the road faster and the score quicker
+  { const L = GAME.lvCap, C = GAME.creep, dTop = GAME.gearAt[5] + C[0] * C[1], vTop = GAME.gears[5] + C[1];
+    let rising = true; for (let lv = L; lv < 400; lv++) if (!(over(lv + 1) > over(lv))) rising = false;
+    ok('past the designed climb every level is harder than the one before, without end, and never reaches the limit', over(L) === 0 && over(L - 5) === 0 && rising && over(1e9) < 1 && Math.abs(over(L + GAME.lvOver) - 0.5) < 1e-9, `${over(L + 10).toFixed(2)} of the way at level ${L + 10}, ${over(60).toFixed(2)} at 60, ${over(200).toFixed(2)} at 200`);
+    ok('… lane changes get more sudden too, and still take time', blinkAt(60) < blinkAt(L) && moveAt(60) < moveAt(L) && blinkAt(1e9) > 0.05 && moveAt(1e9) > 0.3);
+    const held = (lv) => { const g = freshGame(5, 0, L); g.lvB = lv; g.lvT = 0; g.lvR = 0; return g; };
+    const gapAt = (lv) => { const g = held(lv); for (let i = 0; i < 400; i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: gameBase(g), brk: 0, nitro: 0 }, []); return g.genU / g.genI; };      // (the road laid out so far, over its rows)
+    const g20 = gapAt(L), g40 = gapAt(L + 20), g200 = gapAt(200);
+    ok('… the rows of traffic go on closing up', g40 < g20 * 0.95 && g200 < g40 && g200 > g20 * (1 - GAME.dens[2]) * 0.97, `${g20.toFixed(1)} units a row at level ${L}, ${g40.toFixed(1)} at ${L + 20}, ${g200.toFixed(1)} at 200`);
+    ok('the road speed has no top: past 550 MPH it goes on rising, steadily', Math.abs(baseAt(dTop) - vTop) < 1e-9 && Math.abs(baseAt(dTop + 1) - baseAt(dTop - 1)) < 0.01 && baseAt(dTop + 50000) > vTop + 25 && baseAt(dTop + 500000) > baseAt(dTop + 400000) + 20 && baseAt(1e9) > 5000,
+      `${Math.round(vTop * GAME.mph)} MPH at ${Math.round(dTop / 1000)} km, ${Math.round(baseAt(dTop + 50000) * GAME.mph)} MPH 50 km on, ${Math.round(baseAt(dTop + 500000) * GAME.mph)} MPH 500 km on`);
+    { let d = dTop, v0 = baseAt(d); for (let i = 0; i < 20 * 600; i++) d += baseAt(d) * 0.05; ok('… by the same amount every second (creep[2])', Math.abs((baseAt(d) - v0) / 600 - C[2]) < 0.002, `${((baseAt(d) - v0) / 600).toFixed(3)} u/s² over ten minutes`); }
+    const a = held(0), b = held(10), c = held(40), fr = freshGame(5, 1, 0);
+    ok('the higher the level, the faster the score: lvBonus more for every level, with no top', lvMult(a) === 1 && Math.abs(lvMult(b) - (1 + 10 * GAME.lvBonus)) < 1e-9 && Math.abs(lvMult(c) - (1 + 40 * GAME.lvBonus)) < 1e-9 && lvMult(held(400)) > lvMult(held(399)) && gameMult(c) === lvMult(c) && lvMult(fr) === 1, `×${lvMult(b)} at level 10, ×${lvMult(c)} at 40`);
+    const pts = (lv) => { const g = held(lv); g.genU = 1e12; for (let i = 0; i < 240; i++) stepGame(g, { dt: 1 / 240, x: 0, lane: 0, vel: 100, brk: 0, nitro: 0 }, []); return g.score; };
+    const p20 = pts(L), p40 = pts(L + 20);      // (both with the four stars their level brings)
+    ok('… so the same second of driving is worth that much more', Math.abs(p40 / p20 - lvMult(held(L + 20)) / lvMult(held(L))) < 0.02, `${p20.toFixed(0)} points at level ${L}, ${p40.toFixed(0)} at level ${L + 20}`);
+    ok('a run can be started past lvCap (by the tools), at the road speed of lvCap', freshGame(5, 0, 60).lv0 === 60 && startDist(60) === startDist(L));
+    let clean = 0; for (const seed of [1000, 8919]) { const r = play(seed, 120, { lv: 150 }); if (!r.stats.over && !r.stats.stumbles) clean++; }
+    ok('… and far past it the road is still always passable: the bot drives two minutes at level 150 untouched', clean === 2, `${clean} of 2 runs clean`);
+  }
   // every attack is planned: at the moment it is committed a driver still has a way through, with time to see it
   const atk = ev.filter((e) => e.k === 'ramwarn' || e.k === 'lock' || e.k === 'ictell' || e.k === 'cutin');
   const bad = atk.filter((e) => { const st = tl.stateAt(e.t + 0.004), react = reactAt(st.g.gt / GAME.lvEvery); return !wayThrough(threatGrid(st.g, st.vel, { horizon: GAME.fairAhead }), st.lane, react - 0.02, GAME.fairSwitch); });
