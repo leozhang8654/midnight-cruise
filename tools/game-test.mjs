@@ -573,6 +573,22 @@ let crashT;
   const ev = [...base.ev, { type: 'pace', t: T1, rate: 1.5 }], a = new Timeline(), b = new Timeline(); a.load(ev); b.load(ev); b.stateAt(C + 50); b.stateAt(C + 10);
   ok('a pace event replays deterministically', sig(a.stateAt(T2)) === sig(b.stateAt(T2)));
 }
+// ── a nitro burst at any road speed: it dies away in the same time, so the car is back at its road speed when it can be hit again ──
+{
+  // (a free cruise with the road speed hurried four times over: 360 MPH after half a minute, past 2,000 MPH after twenty.
+  // What a burst adds grows with the road speed, and it has to be shed as fast in proportion: it used to be shed at a fixed
+  // rate, which was enough up to the 550 MPH the game once stopped at; at 1,800 MPH the car was still a fifth too fast when
+  // the second in which nothing can touch it was over.)
+  const { TURBO } = await import('../js/cue.js'), tl = fresh(7, { free: 1 }), rows = []; tl.add('speed', C + 0.2, { rate: 4 });
+  for (const t of [30, 100, 400, 900, 1200]) {
+    tl.add('turbo', C + t); const tb = tl.turboAt(C + t + 1);
+    const hit = tl.stateAt(tb.I + TURBO.sustain + TURBO.recover * GAME.nitroTail + GAME.nitroGrace), end = tl.stateAt(tb.p + TURBO.cooldown + 0.05);
+    rows.push([gameBase(hit.g) * GAME.mph, hit.vel / gameBase(hit.g), end.vel / gameBase(end.g)]);
+  }
+  ok('at any road speed a nitro burst is over when the car can be hit again: within 1 % of its road speed, at 360 MPH and at 2,200 alike', rows[0][0] < 400 && rows.at(-1)[0] > 2000 && rows.every((r) => r[1] > 1 && r[1] < 1.012 && r[2] < 1.008) && Math.abs(rows.at(-1)[1] - rows[1][1]) < 0.002,
+    rows.map((r) => `${r[0].toFixed(0)} MPH: ×${r[1].toFixed(4)}`).join(' · '));
+}
+
 // ── the pace of the road speed (a difficulty algorithm's 'speed' event) ──
 {
   const { lvOf, roadAt, fastAt, slowAt, SPEED_MIN } = await import('../js/game.js');

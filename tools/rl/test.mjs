@@ -5,13 +5,14 @@
 //   4. a network that never beats the rules by the margin asked steers exactly as the rules (js/dda.js) would
 //   5. the rails hold whatever the network wants: one that always asks for the fastest pace and no easing still waits after
 //      a hit, takes the easing away slowly, raises the pace a step at a time and keeps under the fastest climb of the design
-//   6. the road speed goes with the level: the pace the level is given, the speed is given too (a hold where the level comes down)
-//   7. the other ways the road speed can be set for a try-out (speedPace: left to the distance driven; ahead of the level on a
-//      clean streak) do what they say, in the game and on the training ground alike
+//   6. the road speed goes with the level: the pace the level is given, the speed is given too (a hold where the level comes
+//      down), and it runs ahead of the level only on a clean streak with a life to spare
+//   7. each way the road speed can be set (speedPace: ahead of the level on a clean streak, as the game is played; with the
+//      level and no more; left to the distance driven) does what it says, in the game and on the training ground alike
 import { Run } from './run.mjs';
 import { MLP, rng32 } from './nn.mjs';
 import { drive } from '../sim/drivers.mjs';
-import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved, speedFor, speedPace } from '../../js/dda-rl.js';
+import { DdaRl, best, values, ceilAt, RL, NQ, OFF, HEADS, split, join, features, fresh, moved, speedFor, speedPace, hitAge } from '../../js/dda-rl.js';
 import { SkillObserver } from '../../js/skill.js';
 import { keepLv, keepMix, keepStart } from '../../js/dda-rl.js';
 import { inputsOf } from '../../js/telemetry.js';
@@ -51,10 +52,19 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   const b = new Array(NQ).fill(0), w = new Array(RL.N_OBS * NQ).fill(0); b[HEADS[0] - 1] = 9;
   for (let h = 1; h < HEADS.length; h++) { const full = OFF[h] + HEADS[h] - 1; b[OFF[h] + 1] = 9; b[full] = 10; w[full * RL.N_OBS + 10] = -20; }
   const PUSHY = { prior: 0, layers: [{ n: RL.N_OBS, m: NQ, w, b }] };
-  for (const [style, seed] of [['novice', 1000], ['average', 8919], ['touch', 24757], ['expert', 1000]]) {
-    const ob = new SkillObserver(), rl = new DdaRl(ob, PUSHY), lv = []; let together = true, sets = 0;
-    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { together &&= (o.g.spR ?? 1) === speedFor(o.g.lvR ?? 1); const r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) sets++; together &&= rl.sp === speedFor(rl.rate) && (!r || r.speed === undefined || r.speed === speedFor(rl.rate)); lv.push([o.g.gt, o.lv, rl.rate, o.t]); return r; } }) } });
-    ok(together && sets > 0, `${style} ${seed}: the road speed is given the level's pace, every time (${sets} times)`);
+  // (mode 1: the speed with the level and no more; mode 2, which is how the controller is made when it is not told: as the game is played)
+  for (const mode of [1, 2]) for (const [style, seed] of [['novice', 1000], ['average', 8919], ['touch', 24757], ['expert', 1000]]) {
+    const ob = new SkillObserver(), rl = mode === 2 ? new DdaRl(ob, PUSHY) : new DdaRl(ob, PUSHY, { speed: mode }), lv = [], L = RL.LEAD; let together = true, sets = 0, fair = rl.spMode === mode, ahead = 0, back = 0;
+    const a = drive(seed, 300, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => {
+      together &&= (o.g.spR ?? 1) === speedFor(o.g.lvR ?? 1); const at0 = rl.spAt, r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) sets++;
+      together &&= rl.sp === speedFor(rl.rate) && (!r || r.speed === undefined || r.speed === speedFor(rl.rate));
+      // (at each decision: ahead of the level's pace only from `after` s without a hit, with a life to spare and the level on its way up;
+      // behind it only in the seconds after a hit, and only to give back what the streaks had added)
+      if (rl.spAt !== at0) { const age = hitAge(ob.snapshot()); if (rl.ex > 0) ahead++; if (rl.ex < 0) back++;
+        fair &&= Math.abs(rl.sp - (speedFor(rl.rate) + rl.ex)) < 1e-9 && rl.ex <= L.max && rl.ex >= -L.back && rl.lead >= 0 && (rl.ex <= 0 || (Math.min(age, o.g.gt) >= L.after && o.g.lives >= 2 && rl.rate > 0)) && (rl.ex >= 0 || age < RL.CALM); }
+      lv.push([o.g.gt, o.lv, rl.rate, o.t]); return r; } }) } });
+    if (mode === 1) ok(together && fair && sets > 0 && !ahead && !back, `${style} ${seed}, speed with the level: the road speed is given the level's pace, every time (${sets} times)`);
+    else ok(fair && sets > 0 && ahead > 0, `${style} ${seed}: the road speed runs ahead of the level only on a clean streak with a life to spare (ahead at ${ahead} decisions, giving back at ${back}, ${sets} speed settings)`);
     const sinceHit = (t) => Math.min(...a.hitT.filter((h) => h < t - 1).map((h) => t - h), Infinity), E = rl.log.filter((r) => r[1] !== 'pace'), P = rl.log.filter((r) => r[1] === 'pace'), up = P.filter((r) => r[3] > r[2]), off = E.filter((r) => r[3] < r[2]);
     // (the log keeps whole seconds, the bench's hit times are a touch later than the game's: a second of slack each way)
     // (… and the log keeps game time, which a rewind takes back, while the bench's hit times run on: each row is looked up on the bench's clock)
@@ -63,7 +73,7 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
     const slow = off.every((r) => E.every((q) => q[0] >= r[0] || r[0] - q[0] >= RL.EASE_WAIT - 1)), stay = up.every((r) => P.filter((q) => q[3] < q[2] && q[0] <= r[0]).every((q) => r[0] - q[0] >= RL.UP_WAIT - 1));
     // (over the fastest climb the pace is the usual one at most: half a level of slack for the 5 s between decisions)
     const over = Math.max(0, ...lv.filter(([, , r]) => r > 1).map(([t, l]) => l - ceilAt(t)));
-    ok(calm && steps && slow && stay && over < 0.5, `${style} ${seed}: a network that only pushes is kept on the rails (${up.length} pace rises, ${off.length} steps of easing taken away, ${a.hits} hits; faster than usual at most ${over.toFixed(2)} of a level over the fastest climb)${calm ? '' : ' HARDER AFTER A HIT'}${steps ? '' : ' PACE JUMP'}${slow ? '' : ' EASING YANKED'}${stay ? '' : ' SEE-SAW'}`);
+    ok(calm && steps && slow && stay && over < 0.5, `${style} ${seed}${mode === 1 ? ', speed with the level' : ''}: a network that only pushes is kept on the rails (${up.length} pace rises, ${off.length} steps of easing taken away, ${a.hits} hits; faster than usual at most ${over.toFixed(2)} of a level over the fastest climb)${calm ? '' : ' HARDER AFTER A HIT'}${steps ? '' : ' PACE JUMP'}${slow ? '' : ' EASING YANKED'}${stay ? '' : ' SEE-SAW'}`);
   }
 }
 {
@@ -76,7 +86,7 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   ok(fell > 10 && sp === 0 && low === 0 && a.lvEnd < 1, `a level brought down leaves the car the speed it has (level ${a.lvEnd} at the end, the speed held)`);
 }
 {
-  // the road speed in the other ways it can be set (speedPace: the page's ?speed=0 and ?speed=2)
+  // the road speed in each of the ways it can be set (speedPace: mode 2 is the game as played, the page's ?speed=0 and ?speed=1 the other two)
   const g3 = { lives: 3 }, g1 = { lives: 1 }, L = RL.LEAD, near = (a, b) => Math.abs(a - b) < 1e-9;
   ok(speedPace(0, 2.5, 7, 1, 99, 99, g3).join() === '1,0,0' && speedPace(1, 2.5, 7, 1, 99, 99, g3).join() === '2.5,0,0' && speedPace(1, -3, 7, 1, 99, 99, g3).join() === '0,0,0', 'left to the distance driven the speed keeps its usual pace; with the level it has the level\'s, and no lead either way');
   // a clean streak from the start of a run, a hit at 100 s, clean again: [t, the speed's pace, the lead, the raise]
@@ -94,13 +104,16 @@ for (const [style, seed] of [['novice', 1000], ['expert', 1000], ['daredevil', 8
   ok(low > -1e-6 && tot > 0, 'through 4,000 decisions of hits and paces at random the speed never gives back more than the streaks added');
 }
 // … and in the game and on the training ground: the same run either way, with the speed set as the way says
-for (const [mode, style, seed] of [[0, 'expert', 1000], [2, 'expert', 1000], [2, 'novice', 1000], [2, 'touch', 24757]]) {
-  const ob = new SkillObserver(), rl = new DdaRl(ob, P, { speed: mode }); let sets = 0, ahead = 0, back = 0, under = false, last = null, told = true;
-  const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) { sets++; told &&= r.speed === rl.sp; } if (rl.ex > 0) ahead++; if (rl.ex < 0) back++; under ||= rl.lead < 0; last = o.g; return r; } }) } });
+{ const ob = new SkillObserver();
+  ok(new DdaRl(ob, P).spMode === 2 && new Run({ seed: 1, style: 'expert' }).spMode === 2 && new DdaRl(ob, P, { speed: 1 }).spMode === 1 && new Run({ seed: 1, style: 'expert', speed: 0 }).spMode === 0, 'not told otherwise, the controller and the practice run set the speed as the game is played: ahead of the level on a clean streak'); }
+for (const [mode, style, seed] of [[0, 'expert', 1000], [1, 'novice', 1000], [1, 'touch', 24757], [2, 'expert', 1000], [2, 'novice', 1000], [2, 'touch', 24757]]) {
+  const ob = new SkillObserver(), rl = new DdaRl(ob, P, { speed: mode }); let sets = 0, ahead = 0, back = 0, under = false, last = null, told = true, level = true;
+  const a = drive(seed, 150, style, { algo: { create: () => ({ every: 1, sample: (tl, T) => ob.sample(tl, T), decide: (o) => { const r = rl.decide(o.g.gt, o.g); if (r && r.speed !== undefined) { sets++; told &&= r.speed === rl.sp; } if (rl.ex > 0) ahead++; if (rl.ex < 0) back++; under ||= rl.lead < 0; level &&= rl.sp === speedFor(rl.rate); last = o.g; return r; } }) } });
   const run = new Run({ seed, style, speed: mode });
   for (;;) { const d = run.toDecision(150); if (d.done || d.cut) break; run.act(best(values(P, d.x), P.prior, run.lastC)); }
   const b = run.result(), g = run.st.g;
   if (mode === 0) ok(same(a, b) && sets === 0 && last.spR === 1 && last.so === 0 && g.spR === 1 && g.so === 0, `${style} ${seed}, speed left to the distance driven: the controller never touches it (practice run = bench driver)`);
+  else if (mode === 1) ok(same(a, b) && told && level && sets > 0 && !ahead && !back && rl.lead === 0 && run.lead === 0, `${style} ${seed}, speed with the level and no more: practice run = bench driver (${sets} speed settings, ${b.hits} hits, never ahead of the level)`);
   else ok(same(a, b) && told && !under && sets > 0 && (style !== 'expert' || ahead > 0) && Math.abs(run.lead - rl.lead) < 1e-9, `${style} ${seed}, speed ahead on a clean streak: practice run = bench driver (${sets} speed settings, ${b.hits} hits, lead ${(rl.lead / 20).toFixed(1)} levels' worth at the end${back ? ', some given back' : ''})`);
 }
 {

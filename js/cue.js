@@ -72,6 +72,7 @@ export const GAME = {
   gearAt: [0, 600, 1500, 2800, 4400, 6400],    // run distance at which each gear engages
   creep: [300, 117, 0.15],                       // in top gear it keeps gaining: +1 u/s per 300 units up to +117 (550 MPH), and from there on, without end, +0.15 u/s every second (7 MPH a level)
   accel: 34, launch: 80, brake: 64, nitroAccel: 170,   // the car has weight: it gains at most `accel` u/s² (more off the line, far more in a nitro burst) and, when a hit slows it, sheds at most `brake` u/s²
+  nitroShed: 400,                                // … and what a nitro burst added is shed at most this fast as the burst dies away (u/s²; more in proportion past 550 MPH: js/timeline.js)
   coast: 0.55,                                   // off the throttle (paused, or pulling away after a rewind) the car is at 55 % of its speed
   // nitro: charged by the energy cells you pick up. nitroCells of them fill one charge (more as the threat level rises, see nitroLv); up
   // to nitroMax charges are kept; a run starts with nitroStart of a charge; it does not charge while a burst is burning. One burst is
