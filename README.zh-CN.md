@@ -4,7 +4,7 @@
 
 **1986 年的霓虹城，一场伴着合成器配乐的午夜公路追逐。**
 
-**[免费游玩最新版](https://leozhang8654.github.io/midnight-cruise/)** · [itch.io 页面（较早的版本）](https://leo8654.itch.io/midnight-cruise) · [English](README.md)
+**[免费游玩最新版](https://leozhang8654.github.io/midnight-cruise/)** · [itch.io 页面](https://leo8654.itch.io/midnight-cruise) · [English](README.md)
 
 单人游戏 · 浏览器即开即玩 · 支持键盘、鼠标和触屏
 
