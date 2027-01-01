@@ -77,6 +77,8 @@
     brake: 64,
     nitroAccel: 170,
     // the car has weight: it gains at most `accel` u/s² (more off the line, far more in a nitro burst) and, when a hit slows it, sheds at most `brake` u/s²
+    nitroShed: 400,
+    // … and what a nitro burst added is shed at most this fast as the burst dies away (u/s²; more in proportion past 550 MPH: js/timeline.js)
     coast: 0.55,
     // off the throttle (paused, or pulling away after a rewind) the car is at 55 % of its speed
     // nitro: charged by the energy cells you pick up. nitroCells of them fill one charge (more as the threat level rises, see nitroLv); up
@@ -2853,7 +2855,7 @@
         let dv = (vt - st.vel) * (1 - Math.exp(-DT / tauV));
         if (cruise && !st.over && !st.paused && st.run > 0 && (st.g.free || st.g.gt >= GAME.introHold)) {
           const up = (nOn || tb && T >= tb.I ? GAME.nitroAccel : st.vel < GAME.gears[0] || st.g.d0 && st.g.gt < GAME.introT + 3 ? GAME.launch : GAME.accel) * DT;
-          dv = Math.max(-(tb ? 400 : GAME.brake) * DT, Math.min(up, dv));
+          dv = Math.max(-(tb ? GAME.nitroShed * Math.max(1, gameBase(st.g) / (GAME.gears[5] + GAME.creep[1])) : GAME.brake) * DT, Math.min(up, dv));
         }
         st.vel += dv;
         st.pos += st.vel * DT;

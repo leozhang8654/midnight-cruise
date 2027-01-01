@@ -19,7 +19,7 @@ import { DT } from './timeline.js';
 
 export const ENDPOINT = 'https://mc-stats.midnight-cruise-1986.workers.dev';
 export const SCHEMA = 1;
-export const GAME_REV = 55;        // the game's revision (bump with each gameplay revision)
+export const GAME_REV = 56;        // the game's revision (bump with each gameplay revision)
 export const DDA_VER = 0;          // 0 = the fixed climb (one level every 20 s: ?dda=0). With dynamic difficulty on, the run reports MC.dda.ver instead:
                                    // 1 = the rule-based controller (js/dda.js), 2 and up = the learned one (js/dda-rl.js), which also names its
                                    // network in MC.dda.policy
@@ -70,6 +70,9 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMo
 
 // which trained network drives the learned controller: a short word (letters, digits, . _ -), or nothing
 const policyId = (dda) => { const p = dda && dda.policy; return (typeof p === 'string' || typeof p === 'number') && /^[\w.-]{1,24}$/.test(String(p)) ? String(p) : null; };
+// how far the clean streaks have put the road speed ahead of the level by now (MC.dda.state().lead, in seconds of the usual
+// pace), in levels' worth; null where the speed is not set that way
+const leadOf = (dda) => { try { const s = dda && dda.speed === 2 && dda.state ? dda.state() : null; return s && Number.isFinite(s.lead) ? Math.round(Math.max(0, s.lead) / GAME.lvEvery * 10) / 10 : null; } catch (_) { return null; } };
 
 export const DIFFICULTY = ['TOO EASY', 'EASY', 'JUST RIGHT', 'HARD', 'TOO HARD'];
 export const NEXT = [['easier', 'EASIER'], ['same', 'SAME'], ['harder', 'HARDER']];
@@ -218,9 +221,11 @@ export class Telemetry {
         // for judging a difficulty controller on real runs the way training judges it on simulated ones (all in seconds of
         // game time): each hit, each rewind (where the run picked up again), each change of the knobs as [t, pace, ease]
         // (none = the fixed climb throughout), and which trained network was driving them (the learned controller only)
-        // (speed_mode: how the learned controller was setting the road speed, MC.dda.speed: 1 with the level, as the game is
-        // played; 0 and 2 are the ways that can be tried with ?speed=; null under the rules or the fixed climb)
-        hit_t: R.hitT, rewind_t: R.rwT, knobs: R.knobs.length ? R.knobs : null, policy: policyId(dda), speed_mode: dda && (dda.speed === 0 || dda.speed === 1 || dda.speed === 2) ? dda.speed : null },
+        // (speed_mode: how the learned controller was setting the road speed, MC.dda.speed: 2 with the level and ahead of it
+        // on a clean streak, as the game is played; 1 with the level and no more, 0 by the distance driven: the ways it was
+        // set before, still to be had with ?speed=; null under the rules or the fixed climb. speed_lead: in mode 2, how far
+        // ahead of the level the clean streaks had put the speed when the run ended, in levels' worth)
+        hit_t: R.hitT, rewind_t: R.rwT, knobs: R.knobs.length ? R.knobs : null, policy: policyId(dda), speed_mode: dda && (dda.speed === 0 || dda.speed === 1 || dda.speed === 2) ? dda.speed : null, speed_lead: leadOf(dda) },
       metrics: skill ? skill.metrics : null, timeline: skill ? skill.timeline : null, dda_log: dda && dda.log ? dda.log() : null,
     };
     // keep it small. The controller's own log goes first (stats.knobs says the same, shorter), then the timeline.

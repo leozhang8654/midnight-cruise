@@ -105,10 +105,10 @@ let skillErr = false;
 // the pace of the level and the easing of the road through timeline events, like any input. On by default on GitHub Pages
 // and itch.io alike; not on by itself in a free cruise (nothing to adjust).
 const ddaKind = !Q.has('capture') && !Q.has('events') && !Q.get('script') ? Q.get('dda') ?? (Q.get('free') === '1' ? null : '2') : null;
-// (how the learned controller sets the road speed: with the level, as the game is played. For trying the other ways against
-// that by feel: ?speed=0 the speed only follows the distance driven, as it used to; ?speed=2 it also runs ahead of the level
-// on a clean streak. See speedPace in js/dda-rl.js.)
-const spMode = Q.has('speed') && /^[012]$/.test(Q.get('speed')) ? +Q.get('speed') : 1;
+// (how the learned controller sets the road speed: with the level, and ahead of it on a clean streak, as the game is played.
+// The ways it was set before can still be had, to compare by feel: ?speed=1 the speed goes with the level and no more,
+// ?speed=0 it only follows the distance driven. See speedPace in js/dda-rl.js.)
+const spMode = Q.has('speed') && /^[012]$/.test(Q.get('speed')) ? +Q.get('speed') : 2;
 const dda = ddaKind === '1' ? new Dda(skill) : ddaKind === '2' ? new DdaRl(skill, POLICY, { speed: spMode }) : null, ddaVer = ddaKind === '2' ? RL.VER : DDA.VER;
 if (dda) dda.kind = ddaKind;
 monitor.dda = dda;

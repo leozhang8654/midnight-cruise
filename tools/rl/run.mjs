@@ -77,10 +77,10 @@ export class Run {
   // paired: the driver's luck (a late move, a jitter) is tied to the moment and not to how many moves came before, so copies of
   // a run that go different ways still meet the same lapses at the same times. Training uses it: two choices then differ by
   // the choice and less by luck. (Off, the driver is drivers.mjs' to the last digit.)
-  // speed: how the road speed is set, as the learned controller has it (speedPace in js/dda-rl.js): 1 (or true) it goes with
-  // the level, as the game is played · 0 (or false) it only follows the distance driven, as it did before (and as it still
-  // does under the rules of js/dda.js on their own) · 2 it also runs ahead of the level on a clean streak (a try-out)
-  constructor({ seed, style, lv = 0, first = false, paired = false, speed = 1 }) {
+  // speed: how the road speed is set, as the learned controller has it (speedPace in js/dda-rl.js): 2 it goes with the level
+  // and runs ahead of it on a clean streak, as the game is played · 1 (or true) it goes with the level and no more · 0 (or
+  // false) it only follows the distance driven (as it still does under the rules of js/dda.js on their own)
+  constructor({ seed, style, lv = 0, first = false, paired = false, speed = 2 }) {
     const sk0 = typeof style === 'string' ? STYLES[style] : style;
     this.tl = new Timeline(); this.ob = new SkillObserver(); this.rules = new Dda(this.ob, { firstRun: first });      // (the rules run alongside, as in js/dda-rl.js)
     this.rs = seed * 2654435761 + 17; this.paired = paired; this.i = 0; this.rk = 0; this.rs0 = (seed * 2654435761 + 17) | 0;

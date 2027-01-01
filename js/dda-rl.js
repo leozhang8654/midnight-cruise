@@ -20,8 +20,10 @@
 // The road speed goes with the level (speedFor() below): the pace the level is given, the car's speed is given too, through
 // the 'speed' timeline event. A driver hurried up the levels gains speed as fast as the levels come, so the car is doing about
 // the speed the plain game has at that level, instead of a speed that only follows the distance driven; where the level is
-// held, or brought back down, the speed holds. It is never taken away again: the car does not slow down under a driver.
-// (Two other ways with the speed can be tried, the page's ?speed=0 and ?speed=2: see speedPace() below.)
+// held, or brought back down, the speed holds. And on a clean streak the speed runs ahead of the level (RL.LEAD, speedPace()
+// below): the cleaner the driving, the faster the car. A hit ends the streak, and the speed gives some of that lead back, never
+// more than the streaks had added: beyond that nothing is taken away, the car does not slow down under a driver.
+// (The two ways the speed was set before can still be had, the page's ?speed=1 and ?speed=0: see speedPace() below.)
 // The same class runs in the browser (js/main.js, with ?dda=2), in the test bench (tools/sim/algos.mjs: 'rl') and in training.
 // ─────────────────────────────────────────────────────────────────────────────
 import { GAME } from './cue.js';
@@ -29,7 +31,7 @@ import { PACE_MAX, SPEED_MAX, lvOf, easeIs, healLeft } from './game.js';
 import { Dda } from './dda.js';
 
 export const RL = {
-  VER: 6, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
+  VER: 7, DECIDE: 5, QUIET: 10, QUIET_FIRST: 30, PACE: [-3, 0, 1, 2, 4], EASE: [0, 0.5, 1], SUP: [-1, 0, 1], RATE_STEP: 0.5, EASE_STEP: 0.25, SUP_STEP: 0.5, FADE: 40, MIN_CONF: 0.3, N_OBS: 33, FRESH: 30,
   // a run starts a little way up (unless the player chose a starting level, or has never finished a run): from there the
   // level is hurried up for the good driver and brought back down for the one it is too much for. (Level 1: with the
   // simulated players a weak driver's run is then over within the first minute about as often as in the plain game, one
@@ -49,7 +51,7 @@ export const RL = {
   // pace under 0, and with the simulated players that was tried: a weak driver's car then stays near 200 MPH for the whole
   // run, where it used to reach 550, with half the score, and the training mark gains nothing by it.)
   SPEED: [0, SPEED_MAX],
-  // a try-out (speedPace() below, mode 2): the speed runs ahead of the level for a driver on a clean streak. From `after` s
+  // … and on a clean streak it runs ahead of the level (speedPace() below, mode 2: the game as it is played). From `after` s
   // without a hit the speed's pace is raised a `step` at every decision, by `max` at the most; a hit ends that, and for the
   // CALM s after it the speed gives back at the pace `back` what the streaks have put it ahead by (and no more than that).
   // (As set, the lead grows for a driver who is hit less than about 1.5 times a minute and shrinks for one who is hit more:
@@ -64,8 +66,9 @@ const pct = (v, d = 0.5) => (v === null || v === undefined ? d : v / 100);
 // run covers level by level: so on the way up the two stay together. The speed never jumps: it is its pace that is set, and
 // the rails below hold for it as they do for the level.)
 export const speedFor = (rate) => Math.max(RL.SPEED[0], Math.min(RL.SPEED[1], rate));
-// The pace of the road speed, in each of the ways it can be had (the game is played in mode 1; the others are there to be
-// tried against it by feel, since the simulated drivers cannot say how a speed feels: they plan in seconds):
+// The pace of the road speed, in each of the ways it can be had. The game is played in mode 2. (Which of the three it should
+// be is a matter of feel, not of the training mark: the simulated drivers cannot say how a speed feels, they plan in seconds,
+// and with them the mark is the same in all three. The other two stay to compare it with: the page's ?speed=0 and ?speed=1.)
 //   0  the speed only follows the distance driven, as it did before the controller had a say in it
 //   1  the speed goes with the level (speedFor)
 //   2  as 1, and on a clean streak the speed runs ahead of the level (RL.LEAD): the cleaner the driving, the faster the car.
@@ -188,8 +191,8 @@ export const hitAge = (s) => { let m = Infinity; for (const a of s.hitAges) if (
 
 export class DdaRl {
   // observer: the SkillObserver watching the same timeline · policy: the trained network · firstRun: this player has never finished a run
-  // speed: how the road speed is set (speedPace() above: 0, 1 or 2; the game is played with 1)
-  constructor(observer, policy, { firstRun = false, speed = 1 } = {}) { this.ob = observer; this.policy = policy; this.spMode = speed; this.rules = new Dda(observer); this.newRun(firstRun); }
+  // speed: how the road speed is set (speedPace() above: 0, 1 or 2; the game is played with 2)
+  constructor(observer, policy, { firstRun = false, speed = 2 } = {}) { this.ob = observer; this.policy = policy; this.spMode = speed; this.rules = new Dda(observer); this.newRun(firstRun); }
   newRun(firstRun = false) { this.rules.newRun(firstRun); this.first = firstRun; this.rate = 1; this.sp = 1; this.lead = 0; this.ex = 0; this.spAt = 0; this.ez = [0, 0, 0, 0]; this.easeAt = -1e9; this.downAt = -1e9; this.sent = 0; this.next = 0; this.log = []; this.last = split(0); this.mv = fresh(); }
   // (the easing of the road as one number, as js/dda.js has it: for the displays)
   get ease() { return +((this.ez[0] + this.ez[1] + this.ez[2]) / 3).toFixed(3); }
@@ -206,7 +209,7 @@ export class DdaRl {
     const [rate, ez] = rails(this, stepTo(this.rate, this.ez, k, R.rate, R.ease), { t, g, k, hitAge: hitAge(s), r0, e0 }), out = {};
     moved(this.mv, this.rate, this.ez, rate, ez, t);
     if (rate !== this.rate) { this._log(t, 'pace', this.rate, rate, s); if (rate < this.rate) this.downAt = t; this.rate = rate; out.rate = rate; }
-    const [sp, lead, ex] = speedPace(this.spMode, this.rate, this.lead, this.ex, hitAge(s), t, g, this.spAt ? t - this.spAt : RL.DECIDE);     // (the road speed goes with the level; it is not logged apart)
+    const [sp, lead, ex] = speedPace(this.spMode, this.rate, this.lead, this.ex, hitAge(s), t, g, this.spAt ? t - this.spAt : RL.DECIDE);     // (the road speed goes with the level, and ahead of it on a clean streak; it is not logged apart)
     this.lead = lead; this.ex = ex; this.spAt = t;
     if (sp !== this.sp) { this.sp = sp; out.speed = sp; }
     let eased = false;

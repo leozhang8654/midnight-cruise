@@ -2,6 +2,8 @@
 //   node tools/telemetry-report.mjs runs.ndjson            (public players; testers apart at the end)
 // "Before" and "after" are what set the difficulty in a run: dda_ver 0 = the fixed climb, 1 = the rule-based controller
 // (js/dda.js), 2 and up = the learned one (js/dda-rl.js), each of its trained networks (stats.policy) in a column of its own.
+// (Runs in which the road speed was set another way than the game was played with at that version, the page's ?speed=, are
+// kept apart too: stats.speed_mode, from dda_ver 6.)
 // Only runs started at LV 0 count.
 // The lower rows judge real runs the way training judges simulated ones (tools/rl/run.mjs: REWARD), from the hit times and knob
 // changes in each summary (builds from 2026-12-21 on).
@@ -64,8 +66,10 @@ const tierOf = (pid) => { const t = firstRun.get(pid)?.timeline; const at30 = t 
 
 function report(list, title) {
   // a column for each thing that set the difficulty: the fixed climb, the rules, each trained network
-  const keyOf = (r) => { const v = r.dda_ver ?? 0, p = r.stats && r.stats.policy; return v >= 2 ? `${v}|${p || '?'}` : String(v); };
-  const name = (k) => { const [v, p] = k.split('|'); return v === '0' ? 'fixed climb' : v === '1' ? 'rules v1' : `learned v${v} · ${p}`; };
+  // (the road speed: with the level at dda_ver 6, and ahead of it on a clean streak from 7; a run that had it another way is not that game)
+  const SPEED = ['speed by distance', 'speed with the level', 'speed ahead on a clean streak'];
+  const keyOf = (r) => { const v = r.dda_ver ?? 0, p = r.stats && r.stats.policy, m = r.stats && r.stats.speed_mode, odd = v >= 6 && (m === 0 || m === 1 || m === 2) && m !== (v >= 7 ? 2 : 1); return v >= 2 ? `${v}|${p || '?'}${odd ? `|${m}` : ''}` : String(v); };
+  const name = (k) => { const [v, p, m] = k.split('|'); return v === '0' ? 'fixed climb' : v === '1' ? 'rules v1' : `learned v${v} · ${p}${m === undefined ? '' : ` · ${SPEED[m]}`}`; };
   const vers = [...new Set(list.map(keyOf))].sort((a, b) => parseInt(a) - parseInt(b) || (a < b ? -1 : 1));
   console.log(`\n${title}`);
   const rows = [['', ...vers.map(name)]];
@@ -82,6 +86,8 @@ function report(list, title) {
   rows.push(['rookie runs over in 1st min', ...by((L) => { const R = L.filter((r) => tierOf(r.pid) === 'rookie' && r.end_cause !== 'quit'); return pct(R.filter((r) => r.duration_s < 60).length, R.length) + ` of ${R.length}`; })]);
   rows.push(['another run within 60 s', ...by((L) => { const R = L.filter((r) => r.gap_s !== null && r.gap_s !== undefined); return pct(R.filter((r) => r.gap_s <= 60).length, L.length); })]);
   rows.push(['median run (s)', ...by((L) => { const d = L.map((r) => r.duration_s).sort((a, b) => a - b); return d.length ? String(Math.round(d[d.length >> 1])) : '—'; })]);
+  // (where the speed runs ahead of the level on a clean streak: how far ahead it was when the run ended, in levels' worth)
+  rows.push(['speed ahead at the end (levels), median', ...by((L) => { const d = L.map((r) => r.stats && r.stats.speed_lead).filter((v) => Number.isFinite(v)).sort((a, b) => a - b); return d.length ? `${d[d.length >> 1].toFixed(1)} of ${d.length}` : '—'; })]);
   rows.push(['players by level r/g/s', ...by((L) => { const P = [...new Set(L.map((r) => r.pid))].map(tierOf); return ['rookie', 'regular', 'skilled'].map((t) => P.filter((x) => x === t).length).join(' / '); })]);
   // as training sees it
   const J = (L) => L.map(judge).filter(Boolean), sum = (A, f) => A.reduce((n, x) => n + f(x), 0);
